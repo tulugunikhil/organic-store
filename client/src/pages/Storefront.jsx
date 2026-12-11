@@ -298,30 +298,88 @@ export default function Storefront() {
       .catch(() => setProducts(fallbackProducts));
   }, []);
 
+  useEffect(() => {
+    const elements = document.querySelectorAll(".reveal-on-scroll:not(.is-visible)");
+
+    if (!("IntersectionObserver" in window)) {
+      elements.forEach((element) => element.classList.add("is-visible"));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries, currentObserver) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            currentObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -32px 0px" },
+    );
+
+    elements.forEach((element, index) => {
+      element.style.setProperty("--reveal-delay", `${Math.min(index * 55, 330)}ms`);
+      observer.observe(element);
+    });
+
+    return () => observer.disconnect();
+  }, [products.length]);
+
   return (
     <div className="storefront-shell">
       <Navbar />
       <main className="storefront-main">
         <div className="top-spotlight">
-          <section
-            className="daily-deals-panel"
-            style={{
-              background: "linear-gradient(135deg, #f5faf2 0%, #fff9ef 100%)",
-              borderRadius: "24px",
-              border: "1px solid #dfeccf",
-              padding: "18px 20px",
-              overflow: "hidden",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
+          <section className="hero-section storefront-hero">
+            <div className="hero-copy-column">
+              <span className="hero-eyebrow">
+                <span className="hero-status-dot" />
+                Fresh from local farms
+              </span>
+              <h2 className="hero-title">
+                Good food.
+                <br />
+                <em>Better days.</em>
+              </h2>
+              <p className="hero-copy">
+                Seasonal produce, pantry favorites, and little things that make every meal feel good.
+              </p>
+              <div className="hero-tags">
+                <span className="hero-tag">Organic produce</span>
+                <span className="hero-tag">Same-day delivery</span>
+                <span className="hero-tag">Local farmers</span>
+              </div>
+              <Link to="/category/vegetables" className="hero-cta">
+                Shop the harvest <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <div className="hero-art-orbit" />
+              <div className="hero-art-core">
+                <span>🥬</span>
+                <span className="hero-art-fruit">🍊</span>
+              </div>
+              <span className="hero-art-spark hero-art-spark-one">✳</span>
+              <span className="hero-art-spark hero-art-spark-two">✦</span>
+              <div className="hero-float-card hero-float-card-top">
+                <span className="hero-float-icon">✿</span>
+                <span><strong>Picked today</strong><small>Fresh from the farm</small></span>
+              </div>
+              <div className="hero-float-card hero-float-card-bottom">
+                <span className="hero-float-icon">↗</span>
+                <span><strong>Good things grow</strong><small>Shop local, eat well</small></span>
+              </div>
+            </div>
+          </section>
+
+          <section className="daily-deals-panel reveal-on-scroll">
+            <div className="deal-panel-header">
               <div>
-                <span style={{ display: "inline-block", background: "#ffefc9", color: "#8a4e00", borderRadius: "999px", padding: "6px 12px", fontWeight: 800, fontSize: "0.75rem", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  Daily deals
-                </span>
+                <span className="deal-kicker">✦ Daily deals</span>
+                <h2>Fresh picks, better prices.</h2>
               </div>
-              <div style={{ background: "#1d8f56", color: "white", borderRadius: "12px", padding: "10px 14px", fontWeight: 700 }}>
-                Ends in {timeLeft}
-              </div>
+              <div className="deal-countdown"><span /> Ends in {timeLeft}</div>
             </div>
 
             <div className="daily-deal-viewport" aria-roledescription="carousel" aria-label="Daily deals">
@@ -348,7 +406,7 @@ export default function Storefront() {
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", marginTop: "18px" }}>
+            <div className="deal-selector">
               {deals.map((deal, index) => {
                 const isActive = index === activeDealIndex;
                 return (
@@ -357,64 +415,30 @@ export default function Storefront() {
                     type="button"
                     onClick={() => setActiveDealIndex(index)}
                     aria-pressed={isActive}
-                    style={{
-                      textAlign: "left",
-                      fontFamily: "inherit",
-                      background: isActive ? "#ffffff" : "#eef7ed",
-                      border: isActive ? "1px solid #d9e9d5" : "1px solid #e7eee7",
-                      borderRadius: "14px",
-                      padding: "12px 14px",
-                      cursor: "pointer",
-                      boxShadow: isActive ? "0 8px 18px rgba(29, 143, 86, 0.12)" : "none",
-                      transform: isActive ? "translateY(-2px)" : "none",
-                      transition: "all 0.3s ease",
-                    }}
+                    className={`deal-selector-button${isActive ? " is-active" : ""}`}
                   >
-                    <div style={{ color: isActive ? "#1d8f56" : "#6b776d", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>{deal.product}</div>
-                    <div style={{ marginTop: "6px", fontWeight: 800, color: "#1f2d1f" }}>{deal.title}</div>
+                    <span>{deal.product}</span>
+                    <strong>{deal.title}</strong>
                   </button>
                 );
               })}
             </div>
           </section>
-
-          <section
-            className="hero-section compact-hero"
-            style={{ minHeight: "170px", padding: "12px 14px", display: "flex", alignItems: "center" }}
-          >
-            <div className="compact-hero-copy" style={{ width: "100%" }}>
-              <span className="badge-pill" style={{ background: "rgba(255,255,255,0.16)", color: "white", fontSize: "0.62rem", padding: "5px 8px" }}>
-                Fresh from local farms
-              </span>
-              <h2 className="hero-title" style={{ fontSize: "0.94rem", margin: "8px 0" }}>
-                Healthy groceries, delivered with care.
-              </h2>
-              <p className="hero-copy" style={{ fontSize: "0.68rem", lineHeight: 1.4 }}>
-                Discover organic produce, pantry staples, and seasonal favorites in one beautifully curated marketplace.
-              </p>
-              <div className="hero-tags" style={{ marginTop: "8px", gap: "6px" }}>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Organic produce</span>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Same-day delivery</span>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Local farmers</span>
-              </div>
-            </div>
-          </section>
         </div>
 
-        <div style={{ margin: "20px 0 12px", display: "flex", flexWrap: "wrap", gap: "12px" }}>
+        <div className="category-rail reveal-on-scroll">
           {categories.map((category) => (
             <Link
               key={category}
               to={`/category/${category.toLowerCase()}`}
-              className="badge-pill"
-              style={{ textDecoration: "none", background: "#edf8eb", color: "#2f5d37" }}
+              className="badge-pill category-link"
             >
               {category}
             </Link>
           ))}
         </div>
 
-        <div className="content-grid">
+        <div className="content-grid reveal-on-scroll">
           <div className="products-panel">
             <div className="section-header">
               <div>
@@ -425,13 +449,14 @@ export default function Storefront() {
             </div>
             <div className="product-grid">
               {products.map((product) => (
-                <ProductCard key={product._id || product.name} product={product} />
+                <ProductCard key={product._id || product.name} product={product} reveal />
               ))}
             </div>
           </div>
         </div>
 
         <footer
+          className="storefront-footer reveal-on-scroll"
           style={{
             marginTop: "30px",
             background: "linear-gradient(135deg, #173626 0%, #0f271c 100%)",

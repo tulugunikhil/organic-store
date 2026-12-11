@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { CartContext } from "../context/CartContext";
 
-export default function ProductCard({ product }) {
+export default function ProductCard({ product, reveal = false }) {
   const { addToCart } = useContext(CartContext);
   const [feedback, setFeedback] = useState("");
 
@@ -12,14 +12,16 @@ export default function ProductCard({ product }) {
   };
 
   return (
-    <article className="product-card">
+    <article className={reveal ? "product-card reveal-on-scroll" : "product-card"}>
       {feedback && <div className="cart-toast">{feedback}</div>}
       <span className="category-badge">{product.category || "Harvest"}</span>
-      <img
-        src={product.image || "https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=900&q=80"}
-        alt={product.name}
-        style={{ width: "100%", height: "180px", objectFit: "cover", borderRadius: "16px", marginTop: "12px" }}
-      />
+      <div className="product-image-wrap">
+        <img
+          className="product-card-image"
+          src={product.image || "https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=900&q=80"}
+          alt={product.name}
+        />
+      </div>
       <h3 className="product-name">{product.name}</h3>
       <p className="product-desc">{product.description}</p>
 
