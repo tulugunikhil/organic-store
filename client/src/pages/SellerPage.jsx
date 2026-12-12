@@ -17,6 +17,12 @@ export default function SellerPage() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: "", category: "Rice", stock: "", price: "" });
+  const [bulkRows, setBulkRows] = useState([
+    { name: "", category: "Rice", stock: "", price: "", description: "" },
+  ]);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkError, setBulkError] = useState("");
+  const [csvText, setCsvText] = useState("");
 
   useEffect(() => {
     if (!user?.token || user.role !== "seller") {
@@ -76,6 +82,120 @@ export default function SellerPage() {
       setError(submitError.message || "Could not add the product.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const updateBulkRow = (index, field, value) => {
+    setBulkRows((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: value } : row));
+  };
+
+  const addBulkRow = () => {
+    setBulkRows((rows) => [...rows, { name: "", category: "Rice", stock: "", price: "", description: "" }]);
+  };
+
+  const removeBulkRow = (index) => {
+    setBulkRows((rows) => rows.length === 1 ? rows : rows.filter((_, rowIndex) => rowIndex !== index));
+  };
+
+  const parseCsv = (text) => {
+    const lines = text.split(/\r?\n/).filter((line) => line.trim());
+    if (lines.length === 0) return [];
+    const parseLine = (line) => {
+      const values = [];
+      let value = "";
+      let quoted = false;
+      for (let index = 0; index < line.length; index += 1) {
+        const character = line[index];
+        if (character === '"' && line[index + 1] === '"') {
+          value += '"';
+          index += 1;
+        } else if (character === '"') {
+          quoted = !quoted;
+        } else if (character === "," && !quoted) {
+          values.push(value.trim());
+          value = "";
+        } else {
+          value += character;
+        }
+      }
+      values.push(value.trim());
+      return values;
+    };
+
+    const rows = lines.map(parseLine);
+    const first = rows[0].map((value) => value.toLowerCase().trim());
+    const hasHeaders = ["name", "category", "stock", "quantity", "price", "description"].some((header) => first.includes(header));
+    const dataRows = hasHeaders ? rows.slice(1) : rows;
+    const headers = hasHeaders ? first : ["name", "category", "quantity", "price", "description"];
+
+    return dataRows.map((values) => ({
+      name: values[headers.indexOf("name")] || "",
+      category: values[headers.indexOf("category")] || "Rice",
+      stock: values[headers.indexOf("stock") >= 0 ? headers.indexOf("stock") : headers.indexOf("quantity")] || "",
+      price: values[headers.indexOf("price")] || "",
+      description: values[headers.indexOf("description")] || "",
+    })).filter((row) => row.name || row.price || row.stock);
+  };
+
+  const importCsvText = () => {
+    const imported = parseCsv(csvText);
+    if (imported.length === 0) {
+      setBulkError("Paste CSV rows such as: Name,Category,Quantity,Price,Description");
+      return;
+    }
+    setBulkRows(imported);
+    setBulkError("");
+  };
+
+  const handleCsvFile = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || "");
+      setCsvText(text);
+      const imported = parseCsv(text);
+      if (imported.length === 0) {
+        setBulkError("The CSV file does not contain any product rows.");
+      } else {
+        setBulkRows(imported);
+        setBulkError("");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleBulkSubmit = async () => {
+    if (!user?.token || user.role !== "seller") {
+      setBulkError("Sign in with a seller account before saving products.");
+      return;
+    }
+    const invalid = bulkRows.find((row) => !row.name.trim() || !Number.isFinite(Number(row.price)) || Number(row.price) <= 0 || !Number.isInteger(Number(row.stock)) || Number(row.stock) < 0);
+    if (invalid) {
+      setBulkError("Every row needs a name, quantity (0 or more), and price greater than zero.");
+      return;
+    }
+
+    setBulkSaving(true);
+    setBulkError("");
+    try {
+      const response = await fetch("/api/products/bulk", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ products: bulkRows }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not save the products.");
+      setProducts((previous) => [...data, ...previous]);
+      setBulkRows([{ name: "", category: "Rice", stock: "", price: "", description: "" }]);
+      setCsvText("");
+    } catch (submitError) {
+      setBulkError(submitError.message || "Could not save the products.");
+    } finally {
+      setBulkSaving(false);
     }
   };
 
@@ -172,6 +292,63 @@ export default function SellerPage() {
               <input type="number" min="0.01" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="Price" required style={{ padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7" }} />
               <button type="submit" disabled={saving} className="primary-btn" style={{ width: "100%", marginTop: "4px" }}>{saving ? "Saving..." : "Save product"}</button>
             </form>
+          </div>
+        </section>
+
+        <section style={{ background: "#fff", border: "1px solid #ebefe9", borderRadius: "20px", padding: "20px", boxShadow: "0 12px 24px rgba(0,0,0,0.04)", marginTop: "20px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
+            <div>
+              <h3 style={{ margin: 0, color: "#173626", fontSize: "1.2rem" }}>Spreadsheet bulk entry</h3>
+              <span style={{ color: "#6b776d", fontSize: "0.88rem" }}>Paste rows, upload CSV, or enter multiple products at once.</span>
+            </div>
+            <label className="secondary-btn" style={{ cursor: "pointer", margin: 0 }}>
+              Upload CSV
+              <input type="file" accept=".csv,text/csv" onChange={handleCsvFile} style={{ display: "none" }} />
+            </label>
+          </div>
+
+          {bulkError && <p role="alert" style={{ color: "#b91c1c" }}>{bulkError}</p>}
+
+          <textarea
+            value={csvText}
+            onChange={(event) => setCsvText(event.target.value)}
+            placeholder={"Name,Category,Quantity,Price,Description\nRed Lentils,Pulses,100,329,Protein-rich lentils"}
+            rows={3}
+            style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7", marginBottom: "10px", fontFamily: "monospace" }}
+          />
+          <button type="button" onClick={importCsvText} className="secondary-btn" style={{ marginBottom: "16px" }}>Import pasted CSV</button>
+
+          <div style={{ overflowX: "auto", border: "1px solid #edf2ea", borderRadius: "14px" }}>
+            <table style={{ width: "100%", minWidth: "850px", borderCollapse: "collapse" }}>
+              <thead>
+                <tr style={{ background: "#f4f8f1", textAlign: "left" }}>
+                  {["Product", "Category", "Quantity", "Price (₹)", "Description", ""].map((heading) => (
+                    <th key={heading || "actions"} style={{ padding: "10px", color: "#536259", fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bulkRows.map((row, index) => (
+                  <tr key={index}>
+                    <td style={{ padding: "8px" }}><input value={row.name} onChange={(event) => updateBulkRow(index, "name", event.target.value)} placeholder="Product name" style={{ width: "180px", padding: "8px", borderRadius: "8px", border: "1px solid #d7d7d7" }} /></td>
+                    <td style={{ padding: "8px" }}>
+                      <select value={row.category} onChange={(event) => updateBulkRow(index, "category", event.target.value)} style={{ width: "130px", padding: "8px", borderRadius: "8px", border: "1px solid #d7d7d7" }}>
+                        {["Rice", "Fruit", "Pulses", "Oils", "Dairy", "Vegetables", "general"].map((category) => <option key={category} value={category}>{category}</option>)}
+                      </select>
+                    </td>
+                    <td style={{ padding: "8px" }}><input type="number" min="0" step="1" value={row.stock} onChange={(event) => updateBulkRow(index, "stock", event.target.value)} placeholder="0" style={{ width: "90px", padding: "8px", borderRadius: "8px", border: "1px solid #d7d7d7" }} /></td>
+                    <td style={{ padding: "8px" }}><input type="number" min="0.01" step="0.01" value={row.price} onChange={(event) => updateBulkRow(index, "price", event.target.value)} placeholder="0.00" style={{ width: "100px", padding: "8px", borderRadius: "8px", border: "1px solid #d7d7d7" }} /></td>
+                    <td style={{ padding: "8px" }}><input value={row.description} onChange={(event) => updateBulkRow(index, "description", event.target.value)} placeholder="Optional description" style={{ width: "220px", padding: "8px", borderRadius: "8px", border: "1px solid #d7d7d7" }} /></td>
+                    <td style={{ padding: "8px" }}><button type="button" onClick={() => removeBulkRow(index)} disabled={bulkRows.length === 1} style={{ border: "none", background: "#fee2e2", color: "#991b1b", borderRadius: "8px", padding: "8px 10px", cursor: bulkRows.length === 1 ? "not-allowed" : "pointer" }}>Remove</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "14px", flexWrap: "wrap" }}>
+            <button type="button" onClick={addBulkRow} className="secondary-btn">Add row</button>
+            <button type="button" onClick={handleBulkSubmit} disabled={bulkSaving} className="primary-btn">{bulkSaving ? "Saving rows..." : `Save ${bulkRows.length} row${bulkRows.length === 1 ? "" : "s"}`}</button>
           </div>
         </section>
       </main>

@@ -104,19 +104,99 @@ const fallbackProducts = [
   },
   {
     _id: "sample-2a",
-    name: "Green Gram",
-    description: "Naturally nutritious split green gram for dals and healthy soups.",
+    name: "Brown Lentils",
+    description: "Earthy whole lentils that hold their shape in soups and salads.",
+    price: 319,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1574484284002-952d924569dd?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2b",
+    name: "Green Lentils",
+    description: "Firm, peppery lentils suited to curries, salads, and side dishes.",
+    price: 339,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1574484284002-952d924569dd?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2c",
+    name: "Kabuli Chana",
+    description: "Creamy chickpeas for curries, hummus, and hearty salads.",
+    price: 289,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2d",
+    name: "Desi Chana",
+    description: "Small, nutty chickpeas commonly used in traditional curries.",
+    price: 279,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2e",
+    name: "Chana Dal",
+    description: "Split and polished chickpeas for dals, soups, and savory snacks.",
+    price: 269,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2f",
+    name: "Kidney Beans",
+    description: "Rich, firm kidney beans for rajma, soups, and bean bowls.",
+    price: 349,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2g",
+    name: "Black Beans",
+    description: "Nutritious black beans for curries, salads, and rice bowls.",
+    price: 359,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2h",
+    name: "Pinto Beans",
+    description: "Creamy pinto beans suited to soups, stews, and fillings.",
+    price: 349,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2i",
+    name: "Black-Eyed Peas",
+    description: "Mild, versatile peas for salads, curries, and wholesome meals.",
+    price: 299,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2j",
+    name: "Toor Dal",
+    description: "Popular yellow split pigeon peas for comforting everyday dals.",
+    price: 289,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-2k",
+    name: "Moong Dal",
+    description: "Easy-to-digest split green gram for light dals and khichdi.",
     price: 299,
     category: "Pulses",
     image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80",
   },
   {
-    _id: "sample-2b",
-    name: "Chickpeas",
-    description: "Creamy, fiber-rich chickpeas for hummus, curries, and salads.",
-    price: 289,
+    _id: "sample-2l",
+    name: "Urad Dal",
+    description: "Creamy black gram dal used in dals, idli, and dosa batter.",
+    price: 309,
     category: "Pulses",
-    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
   },
   {
     _id: "sample-3",
@@ -149,6 +229,86 @@ const fallbackProducts = [
     price: 699,
     category: "Fruit",
     image: "https://images.unsplash.com/photo-1553279768-865429fa0078?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3d",
+    name: "Fresh Papaya",
+    description: "Sweet, soft papaya packed with digestive enzymes and vitamins.",
+    price: 299,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1617112848923-cc2234396a8c?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3e",
+    name: "Fresh Pineapple",
+    description: "Juicy tropical pineapple with a bright sweet-tart flavor.",
+    price: 399,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1550258987-190a2d41a8ba?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3f",
+    name: "Seedless Grapes",
+    description: "Crunchy seedless grapes for snacks, desserts, and salads.",
+    price: 349,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1537640538966-79f369143f8f?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3g",
+    name: "Strawberries",
+    description: "Fresh strawberries with a naturally sweet and juicy flavor.",
+    price: 449,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1464965911861-746a04b4bca6?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3h",
+    name: "Green Kiwi",
+    description: "Tangy green kiwi rich in vitamin C and natural sweetness.",
+    price: 499,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1585059895524-72359e06133a?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3i",
+    name: "Pomegranate",
+    description: "Ruby-red pomegranate arils packed with juice and antioxidants.",
+    price: 399,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1541344999736-83eca272f6fc?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3j",
+    name: "Pink Guava",
+    description: "Fragrant pink guava with soft flesh and a refreshing finish.",
+    price: 249,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1536511132770-e5058c7e8c8b?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3k",
+    name: "Sweet Lime",
+    description: "Mildly sweet citrus fruit ideal for fresh juice and snacks.",
+    price: 299,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1590502593747-42a996133562?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3l",
+    name: "Tender Coconut",
+    description: "Fresh tender coconut with naturally sweet hydrating water.",
+    price: 349,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1580984969071-a8da565e5f5b?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "sample-3m",
+    name: "Watermelon",
+    description: "Refreshing, juicy watermelon slices for a cooling fruit snack.",
+    price: 279,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1563114773-84221bd62daa?auto=format&fit=crop&w=800&q=80",
   },
   {
     _id: "sample-4",
@@ -266,7 +426,7 @@ exports.getProducts = async (req, res) => {
     const normalizeName = (name) => String(name || "").toLowerCase().replace(/\b(cold pressed|extra virgin|virgin)\b/g, "").replace(/\s+/g, " ").trim();
     const existingNames = new Set(products.map((product) => normalizeName(product.name)));
     const missingDefaultProducts = fallbackProducts.filter((product) =>
-      ["Rice", "Oils"].includes(product.category) && !existingNames.has(normalizeName(product.name))
+      ["Rice", "Pulses", "Fruit", "Oils"].includes(product.category) && !existingNames.has(normalizeName(product.name))
     );
     res.json(includePurchaseCounts([...products, ...missingDefaultProducts], purchaseCounts));
   } catch (error) {
@@ -309,6 +469,45 @@ exports.createProduct = async (req, res) => {
       sellerId: req.user.role === "seller" ? String(req.user.id) : "",
     });
     res.status(201).json(product);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+exports.createProductsBulk = async (req, res) => {
+  try {
+    if (!Array.isArray(req.body.products) || req.body.products.length === 0) {
+      return res.status(400).json({ message: "Add at least one product row." });
+    }
+    if (req.body.products.length > 500) {
+      return res.status(400).json({ message: "A bulk upload can contain up to 500 products." });
+    }
+
+    const products = [];
+    for (let index = 0; index < req.body.products.length; index += 1) {
+      const row = req.body.products[index];
+      const name = String(row.name || "").trim();
+      const price = Number(row.price);
+      const stock = Number(row.stock ?? 0);
+      if (!name || !Number.isFinite(price) || price <= 0) {
+        return res.status(400).json({ message: `Row ${index + 1}: name and a valid price are required.` });
+      }
+      if (!Number.isInteger(stock) || stock < 0) {
+        return res.status(400).json({ message: `Row ${index + 1}: quantity must be a whole number of zero or more.` });
+      }
+      products.push({
+        name,
+        price,
+        description: String(row.description || "").trim(),
+        category: String(row.category || "general").trim(),
+        image: String(row.image || "").trim(),
+        stock,
+        sellerId: req.user.role === "seller" ? String(req.user.id) : "",
+      });
+    }
+
+    const created = await Product.insertMany(products);
+    res.status(201).json(created);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
