@@ -1,0 +1,85 @@
+name: GCP Multi-Cloud CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate GCP deployment variables
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          for value in GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!value}" ]; then
+              echo "::error::Set $value as a GitHub Actions variable."
+              exit 1
+            fi
+          done
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
+
+      - name: Build and push API image
+        run: |
+          image="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/pureharvest/pureharvest-api:${{ github.sha }}"
+          docker build -t "$image" ./server
+          docker push "$image"
+
+      - name: Build and push web image
+        run: |
+          image="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/pureharvest/pureharvest-web:${{ github.sha }}"
+          docker build -t "$image" ./client
+          docker push "$image"
+
+      - name: Deploy API to Cloud Run
+        run: |
+          image="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/pureharvest/pureharvest-api:${{ github.sha }}"
+          gcloud run deploy pureharvest-api \
+            --image "$image" \
+            --region "${{ vars.GCP_REGION }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 2 \
+            --memory 512Mi \
+            --cpu 1 \
+            --set-secrets "MONGO_URI=pureharvest-mongo-uri:latest,JWT_SECRET=pureharvest-jwt-secret:latest"
+
+      - name: Deploy web to Cloud Run
+        run: |
+          api_url="$(gcloud run services describe pureharvest-api --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
+          image="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/pureharvest/pureharvest-web:${{ github.sha }}"
+          gcloud run deploy pureharvest-web \
+            --image "$image" \
+            --region "${{ vars.GCP_REGION }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 2 \
+            --memory 256Mi \
+            --cpu 1 \
+            --set-env-vars "API_PROXY_URL=$api_url"

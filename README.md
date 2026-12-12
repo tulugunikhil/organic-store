@@ -44,6 +44,87 @@ The app will run at:
 - Frontend: http://localhost:5173
 - Backend: http://localhost:5000
 
+## Automatic deployment (GitHub Actions + Azure Container Apps)
+
+The Azure deployment workflow requires GitHub Actions variables and secrets.
+
+Repository variables:
+- `AZURE_CLIENT_ID`: client ID of the Terraform-created `pureharvest-github-deployer` identity
+- `AZURE_TENANT_ID`: Terraform output `tenant_id`
+- `AZURE_SUBSCRIPTION_ID`: Terraform output `subscription_id`
+- `AZURE_RESOURCE_GROUP`: `pureharvest-demo-rg`
+- `AZURE_ACR_NAME`: Terraform output; remove `.azurecr.io` from `acr_login_server`
+
+Repository secret:
+- `JWT_SECRET`: a strong random value used to sign login tokens
+
+Optional SMTP secrets:
+- `SMTP_HOST`
+- `SMTP_PORT`
+- `SMTP_SECURE`
+- `SMTP_USER`
+- `SMTP_PASS`
+- `SMTP_FROM`
+
+The values can be configured at GitHub Repository settings > Secrets and variables > Actions. Terraform outputs the Azure identity, tenant, subscription, registry, resource group, and Container App names.
+
+## Cost-optimized multi-cloud deployment
+
+The lowest-cost demo split uses:
+- Google Cloud Run for the API and web container, with scale-to-zero billing
+- MongoDB Atlas Free for the database
+- Google Artifact Registry for container images
+- Optional Azure Container Apps as a fallback or second deployment target
+
+Official provider pricing for this split includes GCP Cloud Run free usage, 0.5 GiB of Artifact Registry storage free, and MongoDB Atlas free-tier 512 MiB storage. Azure Container Apps can also scale to zero, so the final bill should be based on the provider and region where traffic is lowest.
+
+Terraform infrastructure is in `infra/gcp`. GitHub Actions variables required by `.github/workflows/gcp-multicloud-ci-cd.yml`:
+- `GCP_PROJECT_ID`
+- `GCP_REGION`
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
+- `GCP_SERVICE_ACCOUNT`
+
+Create the `pureharvest-mongo-uri` and `pureharvest-jwt-secret` Google Secret Manager secrets before deploying, or use the Terraform variables in `infra/gcp` to create them.
+
+## AWS + GCP hybrid delivery
+
+For low-cost global delivery with high throughput, AWS S3 and CloudFront serve the frontend, while GCP Cloud Run runs the API and MongoDB Atlas stores the data.
+
+AWS Terraform:
+- `infra/aws-hybrid`
+- Required variables: `bucket_name` and `gcp_api_url`
+- Optional: `aws_region`, which defaults to `us-east-1`
+
+GitHub Actions variables:
+- `AWS_DEPLOY_ROLE_ARN`
+- `AWS_S3_BUCKET`
+- `CLOUDFRONT_DISTRIBUTION_ID`
+
+CloudFront serves static assets from S3 and forwards `/api/*` requests to the GCP Cloud Run API. This avoids running an AWS API server and keeps the frontend globally cached.
+
+## Three-cloud deployment
+
+The lowest-complexity three-cloud architecture uses each provider for its strongest fit:
+- AWS S3 + CloudFront serves the React frontend and routes `/api/*` traffic.
+- GCP Cloud Run runs the Node.js API with scale-to-zero billing.
+- Azure Cosmos DB with MongoDB API stores application data through the existing Mongoose connection.
+
+The GCP API receives the Azure connection string as `MONGO_URI` from Google Secret Manager. The AWS and GCP deployment workflow is `.github/workflows/tricloud-ci-cd.yml`.
+
+Required GitHub Actions variables:
+- `AWS_DEPLOY_ROLE_ARN`
+- `AWS_S3_BUCKET`
+- `CLOUDFRONT_DISTRIBUTION_ID`
+- `GCP_PROJECT_ID`
+- `GCP_REGION`
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
+- `GCP_SERVICE_ACCOUNT`
+
+Required GitHub Actions secret:
+- `AZURE_MONGO_URI`
+
+The Azure Cosmos DB account is provisioned by `infra/azure`. Copy `primary_mongodb_connection_string` from the account as `AZURE_MONGO_URI`.
+
 ## Automatic deployment (GitHub Actions + AWS EKS)
 
 Pull requests build the frontend and check backend JavaScript. After those checks pass, a push to `main` builds both container images, pushes them to private Amazon ECR repositories, and deploys them to EKS. GitHub Actions assumes a narrowly scoped AWS role using OIDC; no long-lived AWS access key, Docker Hub credential, or public Jenkins endpoint is needed. MongoDB runs as a private in-cluster StatefulSet with an 8 GiB persistent EBS volume and generated credentials; the app receives a separate read/write database user. The web app is exposed on NodePort `30080`, and its Nginx container proxies `/api` requests to the internal API service.
