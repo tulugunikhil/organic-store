@@ -5,7 +5,7 @@ import { AuthContext } from "../context/AuthContext";
 export default function SellerLoginPage() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: "seller@pureharvest.com", password: "seller123", gstNumber: "" });
+  const [form, setForm] = useState({ email: "", password: "", gstNumber: "" });
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState("");
@@ -156,9 +156,6 @@ export default function SellerLoginPage() {
             </button>
           </form>}
 
-          <div style={{ marginTop: "14px", fontSize: "0.92rem", color: "#465448" }}>
-            Demo seller credentials: <strong>seller@pureharvest.com</strong> / <strong>seller123</strong>. Configure SMTP to receive the OTP by email.
-          </div>
         </section>
       </main>
     </div>

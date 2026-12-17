@@ -8,6 +8,11 @@ const productSchema = new mongoose.Schema(
     category: { type: String, default: "general" },
     image: { type: String, default: "" },
     stock: { type: Number, default: 0 },
+    activeReservations: {
+      type: [{ reservationId: { type: String, required: true }, quantity: { type: Number, required: true } }],
+      default: [],
+      select: false,
+    },
     sellerId: { type: String, default: "" }
   },
   { timestamps: true }

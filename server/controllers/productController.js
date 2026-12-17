@@ -515,7 +515,17 @@ exports.createProductsBulk = async (req, res) => {
 
 exports.updateProduct = async (req, res) => {
   try {
-    const product = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updates = { ...req.body };
+    delete updates.activeReservations;
+    if (Object.prototype.hasOwnProperty.call(updates, "stock")) {
+      const stock = Number(updates.stock);
+      if (!Number.isInteger(stock) || stock < 0) {
+        return res.status(400).json({ message: "Stock must be a whole number greater than or equal to zero." });
+      }
+      updates.stock = stock;
+    }
+
+    const product = await Product.findByIdAndUpdate(req.params.id, updates, { returnDocument: "after" });
     if (!product) return res.status(404).json({ message: "Product not found." });
     res.json(product);
   } catch (error) {

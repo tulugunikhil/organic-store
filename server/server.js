@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
 
@@ -9,12 +10,31 @@ const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const productRoutes = require("./routes/productRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const { processWaitingOrders } = require("./controllers/orderController");
+const getJwtSecret = require("./config/jwtSecret");
 
+getJwtSecret();
 connectDB();
 
 const app = express();
-app.use(cors());
-app.use(express.json());
+app.disable("x-powered-by");
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
+const allowedOrigins = (process.env.CORS_ORIGINS || (
+  process.env.NODE_ENV === "production"
+    ? ""
+    : "http://localhost:5173,http://127.0.0.1:5173"
+))
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    callback(null, !origin || allowedOrigins.includes(origin));
+  },
+}));
+app.use(express.json({ limit: "100kb" }));
 
 app.get("/", (req, res) => {
   res.json({
@@ -48,3 +68,8 @@ app.use((error, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+const orderQueueTimer = setInterval(() => {
+  processWaitingOrders().catch((error) => console.error("Order queue processing failed:", error.message));
+}, 1000);
+orderQueueTimer.unref();

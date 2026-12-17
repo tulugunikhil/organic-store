@@ -6,7 +6,8 @@ A full-stack organic grocery marketplace built with React + Vite on the frontend
 - Organic storefront with rotating daily deal banner
 - Category pages for rice, fruits, pulses, oils, dairy, and vegetables
 - Product cards with pricing and cart flow
-- Checkout page with payment options
+- Checkout with per-product FIFO stock queues and a two-minute online-payment reservation
+- Demo payment confirmation; card and UPI payments are not actually processed
 - Buyer, seller, and admin login flow
 - Seller dashboard to add products and view stock
 - Admin dashboard for store overview and inventory insights
@@ -56,7 +57,7 @@ Repository variables:
 - `AZURE_ACR_NAME`: Terraform output; remove `.azurecr.io` from `acr_login_server`
 
 Repository secret:
-- `JWT_SECRET`: a strong random value used to sign login tokens
+- `JWT_SECRET`: at least 32 random bytes, used to sign login tokens
 
 Optional SMTP secrets:
 - `SMTP_HOST`
@@ -65,6 +66,14 @@ Optional SMTP secrets:
 - `SMTP_USER`
 - `SMTP_PASS`
 - `SMTP_FROM`
+
+Set `CORS_ORIGINS` to a comma-separated list of trusted frontend origins if the API is accessed cross-origin. Production defaults to no cross-origin access. Production must use MongoDB and SMTP for OTP login; the API refuses auth requests without storage and fails to start without a strong JWT secret.
+
+Existing accounts created before password hashing must be migrated before production. Back up the database, point `MONGO_URI` at the intended database, then explicitly run `npm run migrate:passwords` from `server/` with `CONFIRM_PASSWORD_MIGRATION=YES` set in the environment (in PowerShell: `$env:CONFIRM_PASSWORD_MIGRATION='YES'`). The command does not run automatically during startup.
+Create new admin or seller accounts from a trusted terminal using `npm run provision:user` in `server/`; the password is entered without echo and stored hashed. Public registration only creates buyer accounts.
+
+Demo auth is disabled by default and cannot be enabled in production. For local-only demo accounts, set `DEMO_AUTH_ENABLED=true` and provide `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD`, `DEMO_SELLER_EMAIL`, and `DEMO_SELLER_PASSWORD` in `server/.env`. Do not reuse demo credentials in production.
+The authentication rate limit uses an in-process store; configure a shared store before scaling the API horizontally.
 
 The values can be configured at GitHub Repository settings > Secrets and variables > Actions. Terraform outputs the Azure identity, tenant, subscription, registry, resource group, and Container App names.
 
@@ -150,12 +159,6 @@ After deployment, obtain a node's public IP with `kubectl get nodes -o wide` and
 
 Jenkins is not part of this deployment path. To run locally with Docker Compose, use `docker compose up --build -d` from the repository root; the app is available at `http://localhost:8080`.
 
-## Demo login shortcuts
-- Admin email: admin@pureharvest.com
-- Admin password: admin123
-- Seller email: seller@pureharvest.com
-- Seller password: seller123
-
 ## Project structure
 - client/src/pages: storefront, auth, seller, dashboard, category, checkout pages
 - client/src/components: reusable storefront and UI components
@@ -164,6 +167,8 @@ Jenkins is not part of this deployment path. To run locally with Docker Compose,
 - server/models: MongoDB schema definitions
 
 ## Notes
-- The backend runs in demo mode if MONGO_URI is not configured.
-- Buyer and seller login send a one-time OTP by email after the password is accepted. Seller login also requires a GST number. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in `server/.env` for real delivery. Without SMTP, development mode returns the OTP in the API response for local testing only.
+- Authentication requires MongoDB unless explicit non-production demo auth is enabled. No built-in admin or seller credentials are shipped.
+- Product stock queues and reservation timeouts require MongoDB. Unpaid online reservations expire after two minutes and return their stock to the next eligible queued order.
+- Buyer and seller login send a one-time OTP by email after the password is accepted. Seller login also requires the account's GST number. Configure SMTP for OTP delivery. Only explicit non-production demo mode can return an OTP in the API response. OTPs expire after ten minutes, are stored as keyed hashes, and allow at most five guesses.
 - This project is currently focused on storefront polish and marketplace UX before deeper production-grade features are added.
+- Run backend auth tests with `npm --prefix server test`. With the frontend available at `http://localhost:5173`, run `npm --prefix client test` for WCAG 2.1 AA axe scans in Firefox and WebKit plus route smoke tests in Chromium, Firefox, and WebKit. The browser suite performs no registration, order, or payment submissions.

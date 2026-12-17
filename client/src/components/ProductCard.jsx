@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { CartContext } from "../context/CartContext";
+import { getProductImage } from "../utils/productImage";
 
 export default function ProductCard({ product, reveal = false }) {
   const { addToCart } = useContext(CartContext);
@@ -18,7 +19,7 @@ export default function ProductCard({ product, reveal = false }) {
       <div className="product-image-wrap">
         <img
           className="product-card-image"
-          src={product.image || "https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=900&q=80"}
+          src={getProductImage(product)}
           alt={product.name}
         />
       </div>

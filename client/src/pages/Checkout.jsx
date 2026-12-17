@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CartContext } from "../context/CartContext";
 import { AuthContext } from "../context/AuthContext";
@@ -17,10 +17,51 @@ export default function Checkout() {
   });
   const [submitted, setSubmitted] = useState(false);
   const [orderId, setOrderId] = useState("");
+  const [currentOrder, setCurrentOrder] = useState(null);
+  const [secondsRemaining, setSecondsRemaining] = useState(0);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
+
+  useEffect(() => {
+    if (!orderId || !user?.token || !["Queued", "Awaiting payment"].includes(currentOrder?.status)) return undefined;
+
+    let active = true;
+    const refreshOrder = async () => {
+      try {
+        const response = await fetch(`/api/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${user.token}` },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Could not refresh order status.");
+        if (active) setCurrentOrder(data);
+      } catch (refreshError) {
+        if (active) setError(refreshError.message || "Could not refresh order status.");
+      }
+    };
+
+    const timer = window.setInterval(refreshOrder, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [orderId, user?.token, currentOrder?.status]);
+
+  useEffect(() => {
+    if (!currentOrder?.paymentExpiresAt) {
+      setSecondsRemaining(0);
+      return undefined;
+    }
+
+    const updateTimeRemaining = () => {
+      setSecondsRemaining(Math.max(0, Math.ceil((new Date(currentOrder.paymentExpiresAt).getTime() - Date.now()) / 1000)));
+    };
+    updateTimeRemaining();
+    const timer = window.setInterval(updateTimeRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [currentOrder?.paymentExpiresAt]);
 
   const handleUseLocation = () => {
     if (!navigator.geolocation) {
@@ -106,11 +147,32 @@ export default function Checkout() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Could not place order");
       setOrderId(data.id);
+      setCurrentOrder(data);
       setSubmitted(true);
     } catch (err) {
       setError(err.message || "Could not place order");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmPayment = async () => {
+    if (!user?.token || !orderId) return;
+
+    try {
+      setConfirmingPayment(true);
+      setError("");
+      const response = await fetch(`/api/orders/${orderId}/pay`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not confirm payment.");
+      setCurrentOrder(data);
+    } catch (paymentError) {
+      setError(paymentError.message || "Could not confirm payment.");
+    } finally {
+      setConfirmingPayment(false);
     }
   };
 
@@ -179,12 +241,15 @@ export default function Checkout() {
                   style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
                 />
               </label>
-              <p style={{ margin: "-6px 0 14px", color: "#6b776d", fontSize: "0.78rem" }}>
+              <p style={{ margin: "-6px 0 14px", color: "#5f6b61", fontSize: "0.78rem" }}>
                 Your coordinates are shared with <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> only when you request location lookup.
               </p>
 
               <div style={{ marginBottom: "14px" }}>
                 <span style={{ display: "block", marginBottom: "8px", fontWeight: 700 }}>Payment method</span>
+                <p style={{ margin: "0 0 8px", color: "#5f6b61", fontSize: "0.82rem" }}>
+                  Online payment confirmation is simulated for this demo; no card or UPI payment is processed.
+                </p>
                 <div style={{ display: "grid", gap: "8px" }}>
                   {[
                     "Card",
@@ -230,14 +295,35 @@ export default function Checkout() {
                 </label>
               )}
 
-              <button className="primary-btn" type="submit" style={{ width: "100%", marginTop: "6px" }}>
-                {loading ? "Saving order..." : "Place order"}
+              <button className="primary-btn" type="submit" disabled={loading || submitted} style={{ width: "100%", marginTop: "6px" }}>
+                {loading ? "Saving order..." : submitted ? "Order submitted" : "Place order"}
               </button>
             </form>
 
             {submitted && (
-              <div style={{ marginTop: "16px", background: "#edf8eb", borderRadius: "14px", padding: "12px", color: "#246b35", fontWeight: 700 }}>
-                Thanks, {form.name || "friend"}! Order <strong>{orderId}</strong> was saved with {form.paymentMethod.toLowerCase()} payment.
+              <div role="status" style={{ marginTop: "16px", background: "#edf8eb", borderRadius: "14px", padding: "12px", color: "#246b35" }}>
+                <strong>Thanks, {form.name || "friend"}! Order {orderId}.</strong>
+                {currentOrder?.status === "Queued" && (
+                  <p style={{ margin: "8px 0 0" }}>You’re in the product queue. Your 2-minute payment window starts when stock is reserved.</p>
+                )}
+                {currentOrder?.status === "Awaiting payment" && (
+                  <div style={{ marginTop: "8px" }}>
+                    <p style={{ margin: "0 0 8px" }}>
+                      Stock is reserved. Complete payment within {Math.floor(secondsRemaining / 60)}:{String(secondsRemaining % 60).padStart(2, "0")} or this reservation will expire and pass to the next customer.
+                    </p>
+                    <button className="primary-btn" type="button" onClick={handleConfirmPayment} disabled={confirmingPayment || secondsRemaining === 0}>
+                      {confirmingPayment ? "Confirming..." : "Complete demo payment"}
+                    </button>
+                  </div>
+                )}
+                {currentOrder?.status === "Expired" && (
+                  <p style={{ margin: "8px 0 0" }}>The payment window expired and the reserved stock was offered to the next customer in the queue.</p>
+                )}
+                {currentOrder?.status === "Placed" && (
+                  <p style={{ margin: "8px 0 0" }}>
+                    {currentOrder.payment.status === "Paid" ? "Payment confirmed." : "Order placed. Payment is due on delivery."}
+                  </p>
+                )}
               </div>
             )}
           </section>

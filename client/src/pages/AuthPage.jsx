@@ -29,8 +29,8 @@ export default function AuthPage() {
         setError("Please fill in all fields.");
         return;
       }
-      if (form.password.length < 6) {
-        setError("Password must be at least 6 characters.");
+      if (form.password.length < 8) {
+        setError("Password must be at least 8 characters.");
         return;
       }
       if (form.password !== form.confirmPassword) {
@@ -51,11 +51,6 @@ export default function AuthPage() {
 
     if (!form.email || !form.password) {
       setError("Email or mobile number and password are required.");
-      return;
-    }
-
-    if (form.email.toLowerCase() === "admin@pureharvest.com" || form.email.toLowerCase() === "seller@pureharvest.com") {
-      setError("Use the dedicated seller or admin login page for those accounts.");
       return;
     }
 
@@ -105,7 +100,7 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="auth-shell">
+    <main className="auth-shell">
       <div className="auth-scene">
         <aside className="auth-visual">
           <div className="auth-visual-glow" />
@@ -120,7 +115,7 @@ export default function AuthPage() {
               <span>PureHarvest</span>
             </div>
 
-            <div className="auth-visual-image" aria-label="Fresh produce reel preview" />
+            <div className="auth-visual-image" role="img" aria-label="Fresh produce reel preview" />
 
             <div className="auth-visual-bottom">
               <div>
@@ -209,13 +204,13 @@ export default function AuthPage() {
 
               <label className="auth-field">
                 <span>Password</span>
-                <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" />
+                <input type="password" minLength={mode === "register" ? 8 : undefined} maxLength={mode === "register" ? 128 : undefined} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" />
               </label>
 
               {mode === "register" && (
                 <label className="auth-field">
                   <span>Confirm password</span>
-                  <input type="password" value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Re-enter your password" />
+                  <input type="password" minLength={8} maxLength={128} value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Re-enter your password" />
                 </label>
               )}
 
@@ -244,6 +239,6 @@ export default function AuthPage() {
           </Link>
         </section>
       </div>
-    </div>
+    </main>
   );
 }

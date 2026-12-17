@@ -1,10 +1,16 @@
+const crypto = require("node:crypto");
+const { randomInt } = require("node:crypto");
 const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
 const Order = require("../models/Order");
+const OtpChallenge = require("../models/OtpChallenge");
 const User = require("../models/User");
+const getJwtSecret = require("../config/jwtSecret");
+const { hashPassword, verifyPassword } = require("../utils/password");
 
 const demoUsers = [];
-const pendingOtps = new Map();
+const developmentOtps = new Map();
+const MAX_OTP_ATTEMPTS = 5;
 
 const mailTransport = process.env.SMTP_HOST
   ? nodemailer.createTransport({
@@ -16,6 +22,17 @@ const mailTransport = process.env.SMTP_HOST
         : undefined,
     })
   : null;
+
+const isDemoAuthEnabled = () =>
+  process.env.NODE_ENV !== "production" && process.env.DEMO_AUTH_ENABLED === "true";
+
+const authStorageAvailable = () => User.db.readyState === 1 || isDemoAuthEnabled();
+
+const ensureAuthStorage = (res) => {
+  if (authStorageAvailable()) return true;
+  res.status(503).json({ message: "Authentication service is unavailable. Please try again later." });
+  return false;
+};
 
 const sanitizeUser = (user, latestOrder) => ({
   id: user._id || user.id,
@@ -43,17 +60,17 @@ const findUserByIdentifier = async (identifier) => {
   const normalizedIdentifier = normalizeIdentifier(value);
   if (!value || !normalizedIdentifier) return null;
 
-  try {
-    const user = value.includes("@")
-      ? await User.findOne({ email: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") })
-      : (await User.find({ phone: { $exists: true, $ne: "" } })).find(
-          (entry) => normalizeIdentifier(entry.phone) === normalizedIdentifier
-        );
-    if (user) return user;
-  } catch (error) {
-    // Fall through to demo users when MongoDB is not configured.
+  if (User.db.readyState === 1) {
+    if (value.includes("@")) {
+      const escapedEmail = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return User.findOne({ email: new RegExp(`^${escapedEmail}$`, "i") }).select("+password");
+    }
+
+    const users = await User.find({ phone: { $exists: true, $ne: "" } }).select("+password");
+    return users.find((user) => normalizeIdentifier(user.phone) === normalizedIdentifier) || null;
   }
 
+  if (!isDemoAuthEnabled()) return null;
   return demoUsers.find((user) =>
     value.includes("@")
       ? normalizeIdentifier(user.email) === normalizedIdentifier
@@ -62,42 +79,74 @@ const findUserByIdentifier = async (identifier) => {
 };
 
 const createUserRecord = async (data) => {
-  try {
-    const user = await User.create(data);
-    return user;
-  } catch (error) {
-    const demoUser = {
-      id: `demo-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      ...data,
-    };
-    demoUsers.push(demoUser);
-    return demoUser;
-  }
+  const userData = { ...data, password: await hashPassword(data.password) };
+
+  if (User.db.readyState === 1) return User.create(userData);
+  if (!isDemoAuthEnabled()) throw new Error("Authentication storage is unavailable.");
+
+  const demoUser = {
+    id: `demo-${crypto.randomUUID()}`,
+    ...userData,
+  };
+  demoUsers.push(demoUser);
+  return demoUser;
+};
+
+const configuredDemoAccount = ({ email, password }) => {
+  if (!isDemoAuthEnabled()) return null;
+  const accounts = [
+    {
+      email: process.env.DEMO_ADMIN_EMAIL,
+      password: process.env.DEMO_ADMIN_PASSWORD,
+      name: "Admin",
+      role: "admin",
+    },
+    {
+      email: process.env.DEMO_SELLER_EMAIL,
+      password: process.env.DEMO_SELLER_PASSWORD,
+      name: "Seller",
+      role: "seller",
+    },
+  ];
+
+  return accounts.find((account) =>
+    account.email &&
+    account.password &&
+    normalizeIdentifier(account.email) === normalizeIdentifier(email) &&
+    account.password === password
+  ) || null;
 };
 
 const findOrCreateLoginUser = async ({ email, password, role, gstNumber }) => {
+  if (typeof password !== "string" || !password) return null;
   let user = await findUserByIdentifier(email);
 
-  if (!user || user.password !== password) {
-    const demoAdminEmail = "admin@pureharvest.com";
-    const demoSellerEmail = "seller@pureharvest.com";
-
-    if (email && password && email.toLowerCase() === demoAdminEmail && password === "admin123") {
-      user = await createUserRecord({ name: "Admin", email: demoAdminEmail, password: "admin123", role: "admin", gstNumber: "" });
-    } else if (email && password && email.toLowerCase() === demoSellerEmail && password === "seller123") {
-      user = await createUserRecord({ name: "Seller", email: demoSellerEmail, password: "seller123", role: "seller", gstNumber: gstNumber || "" });
-    } else {
-      return null;
+  if (user) {
+    const result = await verifyPassword(password, user.password);
+    if (!result.valid) return null;
+    if (result.needsRehash) {
+      user.password = await hashPassword(password);
+      if (user.save) await user.save();
     }
+  } else {
+    const demoAccount = configuredDemoAccount({ email, password });
+    if (!demoAccount || (role && role !== demoAccount.role)) return null;
+    user = await createUserRecord({
+      name: demoAccount.name,
+      email: demoAccount.email.toLowerCase(),
+      password,
+      role: demoAccount.role,
+      gstNumber: demoAccount.role === "seller" ? (gstNumber || "") : "",
+    });
   }
 
-  if ((role || user.role) === "seller" && gstNumber) {
-    user.gstNumber = gstNumber;
-    try {
-      await User.findOneAndUpdate({ email: user.email }, { gstNumber }, { new: true, upsert: true });
-    } catch (error) {
-      const storedUser = demoUsers.find((entry) => entry.email.toLowerCase() === user.email.toLowerCase());
-      if (storedUser) storedUser.gstNumber = gstNumber;
+  if (role && user.role !== role) return null;
+
+  if (user.role === "seller" && gstNumber) {
+    if (user.gstNumber && user.gstNumber.toUpperCase() !== gstNumber.toUpperCase()) return null;
+    if (!user.gstNumber) {
+      user.gstNumber = gstNumber;
+      if (user.save) await user.save();
     }
   }
 
@@ -116,155 +165,205 @@ const sendOtpEmail = async (email, otp) => {
   return true;
 };
 
+const otpKeyFor = (role, identifier) => `${role}:${normalizeIdentifier(identifier)}`;
+
+const hashOtp = (key, otp) =>
+  crypto.createHmac("sha256", getJwtSecret()).update(`${key}:${otp}`).digest("hex");
+
+const storeOtp = async (key, otp) => {
+  const challenge = {
+    codeHash: hashOtp(key, otp),
+    attempts: 0,
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  };
+
+  if (User.db.readyState === 1) {
+    await OtpChallenge.findOneAndUpdate({ key }, challenge, { upsert: true, new: true });
+  } else {
+    developmentOtps.set(key, challenge);
+  }
+};
+
+const verifyOtp = async (key, otp) => {
+  const challenge = User.db.readyState === 1
+    ? await OtpChallenge.findOne({ key, expiresAt: { $gt: new Date() }, attempts: { $lt: MAX_OTP_ATTEMPTS } })
+    : developmentOtps.get(key);
+  if (!challenge || challenge.expiresAt <= new Date()) return false;
+
+  const expectedHash = Buffer.from(challenge.codeHash, "hex");
+  const candidateHash = Buffer.from(hashOtp(key, String(otp)), "hex");
+  if (expectedHash.length !== candidateHash.length || !crypto.timingSafeEqual(expectedHash, candidateHash)) {
+    if (User.db.readyState === 1) {
+      const attempts = challenge.attempts + 1;
+      if (attempts >= MAX_OTP_ATTEMPTS) {
+        await OtpChallenge.deleteOne({ _id: challenge._id });
+      } else {
+        await OtpChallenge.updateOne({ _id: challenge._id }, { $inc: { attempts: 1 } });
+      }
+    } else if (challenge.attempts + 1 >= MAX_OTP_ATTEMPTS) {
+      developmentOtps.delete(key);
+    } else {
+      challenge.attempts += 1;
+    }
+    return false;
+  }
+
+  if (User.db.readyState === 1) {
+    const consumed = await OtpChallenge.findOneAndDelete({
+      _id: challenge._id,
+      codeHash: challenge.codeHash,
+      expiresAt: { $gt: new Date() },
+      attempts: { $lt: MAX_OTP_ATTEMPTS },
+    });
+    return Boolean(consumed);
+  }
+
+  developmentOtps.delete(key);
+  return true;
+};
+
 const createTokenResponse = (user) => ({
-  token: jwt.sign({ id: user._id || user.id, email: user.email, role: user.role }, process.env.JWT_SECRET || "devsecret", { expiresIn: "7d" }),
+  token: jwt.sign(
+    { id: user._id || user.id, email: user.email, role: user.role },
+    getJwtSecret(),
+    { expiresIn: "7d" }
+  ),
   user: sanitizeUser(user),
 });
 
-exports.register = async (req, res) => {
-  try {
-    const { name, email, phone, password, role, gstNumber } = req.body;
+const handleError = (res, label, error) => {
+  console.error(`${label}:`, error);
+  res.status(500).json({ message: "Authentication request failed." });
+};
 
+exports.register = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
+
+  try {
+    const { name, email, phone, password, role } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({ message: "Name, email and password are required." });
     }
-
-    if ((role || "buyer") === "seller" && !gstNumber) {
-      return res.status(400).json({ message: "GST number is required for sellers." });
+    if (role && role !== "buyer") {
+      return res.status(403).json({ message: "Public registration is limited to buyer accounts." });
+    }
+    if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: "Password must be between 8 and 128 characters." });
     }
 
-    const existingUser = await findUserByIdentifier(email);
-    if (existingUser) {
-      return res.status(400).json({ message: "User already exists" });
-    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await findUserByIdentifier(normalizedEmail);
+    if (existingUser) return res.status(409).json({ message: "User already exists." });
 
     const existingPhoneUser = phone ? await findUserByIdentifier(phone) : null;
-    if (existingPhoneUser) {
-      return res.status(400).json({ message: "Phone number is already registered" });
-    }
+    if (existingPhoneUser) return res.status(409).json({ message: "Phone number is already registered." });
 
     const user = await createUserRecord({
-      name,
-      email,
+      name: name.trim(),
+      email: normalizedEmail,
       phone: phone || "",
       password,
-      role: role || "buyer",
-      gstNumber: gstNumber || "",
+      role: "buyer",
+      gstNumber: "",
     });
 
-    const token = jwt.sign({ id: user._id || user.id, email: user.email, role: user.role }, process.env.JWT_SECRET || "devsecret", { expiresIn: "7d" });
-
-    res.status(201).json({
-      token,
-      user: sanitizeUser(user),
-    });
+    res.status(201).json(createTokenResponse(user));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "User registration failed", error);
   }
 };
 
 exports.login = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
+
   try {
     const { email, password, role, gstNumber } = req.body;
     const user = await findOrCreateLoginUser({ email, password, role, gstNumber });
-    if (!user) return res.status(401).json({ message: "Invalid credentials" });
-
+    if (!user) return res.status(401).json({ message: "Invalid credentials." });
     res.json(createTokenResponse(user));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "User login failed", error);
   }
 };
 
+const requestOtp = async ({ identifier, password, role, gstNumber }, res) => {
+  if (!identifier || !password) {
+    return res.status(400).json({ message: "Email or mobile number and password are required." });
+  }
+  if (!mailTransport && !isDemoAuthEnabled()) {
+    return res.status(503).json({ message: "Email-based login is unavailable until SMTP is configured." });
+  }
+
+  const user = await findOrCreateLoginUser({ email: identifier, password, role, gstNumber });
+  if (!user || user.role !== role) return res.status(401).json({ message: "Invalid credentials." });
+
+  const otp = String(randomInt(100000, 1000000));
+  const key = otpKeyFor(role, identifier);
+  await storeOtp(key, otp);
+  const sent = await sendOtpEmail(user.email, otp);
+
+  res.json({
+    message: sent ? "OTP sent to your registered email address." : "Development OTP generated.",
+    identifier,
+    delivery: sent ? "email" : "development",
+    ...(!sent && isDemoAuthEnabled() ? { developmentOtp: otp } : {}),
+  });
+};
+
 exports.requestSellerOtp = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
   try {
     const { email, password, gstNumber } = req.body;
     if (!email || !password || !gstNumber) {
       return res.status(400).json({ message: "Seller email, password, and GST number are required." });
     }
-
-    const user = await findOrCreateLoginUser({ email, password, role: "seller", gstNumber });
-    if (!user || user.role !== "seller") return res.status(401).json({ message: "Invalid seller credentials" });
-
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
-    pendingOtps.set(email.toLowerCase(), { otp, expiresAt: Date.now() + 10 * 60 * 1000 });
-    const sent = await sendOtpEmail(email, otp);
-
-    res.json({
-      message: sent ? "OTP sent to your email." : "SMTP is not configured. Use the development OTP to continue.",
-      email,
-      delivery: sent ? "email" : "development",
-      ...(sent || process.env.NODE_ENV === "production" ? {} : { developmentOtp: otp }),
-    });
+    return await requestOtp({ identifier: email, password, role: "seller", gstNumber }, res);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "Seller OTP request failed", error);
   }
 };
 
 exports.verifySellerOtp = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
   try {
     const { email, otp } = req.body;
-    const pendingOtp = pendingOtps.get(email?.toLowerCase());
-
-    if (!pendingOtp || pendingOtp.expiresAt < Date.now() || pendingOtp.otp !== String(otp)) {
+    const key = otpKeyFor("seller", email);
+    if (!email || !await verifyOtp(key, otp)) {
       return res.status(401).json({ message: "Invalid or expired OTP." });
     }
 
-    pendingOtps.delete(email.toLowerCase());
     const user = await findUserByIdentifier(email);
     if (!user || user.role !== "seller") return res.status(401).json({ message: "Seller account not found." });
-
-    res.json(createTokenResponse(user));
+    return res.json(createTokenResponse(user));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "Seller OTP verification failed", error);
   }
 };
 
 exports.requestBuyerOtp = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
   try {
     const identifier = req.body.identifier || req.body.email;
-    const { password } = req.body;
-    if (!identifier || !password) return res.status(400).json({ message: "Email or mobile number and password are required." });
-
-    let user = await findOrCreateLoginUser({ email: identifier, password, role: "buyer" });
-    if (!user && !process.env.MONGO_URI && String(identifier).includes("@")) {
-      user = await createUserRecord({ name: identifier.split("@")[0], email: identifier, password, role: "buyer", gstNumber: "" });
-    }
-    if (!user || user.role !== "buyer") return res.status(401).json({ message: "Invalid buyer credentials" });
-
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
-    const otpKey = normalizeIdentifier(identifier);
-    pendingOtps.set(otpKey, { otp, expiresAt: Date.now() + 10 * 60 * 1000 });
-    const sent = await sendOtpEmail(user.email, otp);
-
-    res.json({
-      message: sent ? "OTP sent to your registered email address." : "SMTP is not configured. Use the development OTP to continue.",
-      identifier,
-      delivery: sent ? "email" : "development",
-      ...(sent || process.env.NODE_ENV === "production" ? {} : { developmentOtp: otp }),
-    });
+    return await requestOtp({ identifier, password: req.body.password, role: "buyer" }, res);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "Buyer OTP request failed", error);
   }
 };
 
 exports.verifyBuyerOtp = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
   try {
     const identifier = req.body.identifier || req.body.email;
-    const { otp } = req.body;
-    const otpKey = normalizeIdentifier(identifier);
-    const pendingOtp = pendingOtps.get(otpKey);
-
-    if (!pendingOtp || pendingOtp.expiresAt < Date.now() || pendingOtp.otp !== String(otp)) {
+    const key = otpKeyFor("buyer", identifier);
+    if (!identifier || !await verifyOtp(key, req.body.otp)) {
       return res.status(401).json({ message: "Invalid or expired OTP." });
     }
 
-    pendingOtps.delete(otpKey);
     const user = await findUserByIdentifier(identifier);
     if (!user || user.role !== "buyer") return res.status(401).json({ message: "Buyer account not found." });
-
-    res.json(createTokenResponse(user));
+    return res.json(createTokenResponse(user));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "Buyer OTP verification failed", error);
   }
 };
 
@@ -280,13 +379,11 @@ exports.getUsers = async (req, res) => {
     ]);
     const latestOrders = new Map();
     for (const order of orders) {
-      if (!latestOrders.has(String(order.userId))) {
-        latestOrders.set(String(order.userId), order);
-      }
+      if (!latestOrders.has(String(order.userId))) latestOrders.set(String(order.userId), order);
     }
 
     res.json(users.map((user) => sanitizeUser(user, latestOrders.get(String(user._id)))));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    handleError(res, "User directory request failed", error);
   }
 };
