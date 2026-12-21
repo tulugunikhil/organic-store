@@ -5,7 +5,7 @@ import { AuthContext } from "../context/AuthContext";
 export default function SellerLoginPage() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: "seller@pureharvest.com", password: "seller123", gstNumber: "" });
+  const [form, setForm] = useState({ email: "", password: "", gstNumber: "" });
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState("");
@@ -143,6 +143,9 @@ export default function SellerLoginPage() {
             <button className="primary-btn" type="submit" style={{ width: "100%", marginTop: "6px" }} disabled={loading}>
               {loading ? "Sending OTP..." : "Send login OTP"}
             </button>
+            <Link to="/auth/reset-password" className="text-link" style={{ display: "inline-block", marginTop: "12px" }}>
+              Forgot your password?
+            </Link>
           </form> : <form onSubmit={handleVerifyOtp}>
             <label style={{ display: "block", marginBottom: "10px" }}>
               <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>Email OTP</span>
@@ -156,9 +159,6 @@ export default function SellerLoginPage() {
             </button>
           </form>}
 
-          <div style={{ marginTop: "14px", fontSize: "0.92rem", color: "#465448" }}>
-            Demo seller credentials: <strong>seller@pureharvest.com</strong> / <strong>seller123</strong>. Configure SMTP to receive the OTP by email.
-          </div>
         </section>
       </main>
     </div>

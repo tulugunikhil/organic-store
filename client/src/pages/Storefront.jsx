@@ -70,19 +70,99 @@ const fallbackProducts = [
   },
   {
     _id: "2a",
-    name: "Green Gram",
-    description: "Naturally nutritious split green gram for dals and healthy soups.",
+    name: "Brown Lentils",
+    description: "Earthy whole lentils that hold their shape in soups and salads.",
+    price: 319,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1574484284002-952d924569dd?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2b",
+    name: "Green Lentils",
+    description: "Firm, peppery lentils suited to curries, salads, and side dishes.",
+    price: 339,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1574484284002-952d924569dd?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2c",
+    name: "Kabuli Chana",
+    description: "Creamy chickpeas for curries, hummus, and hearty salads.",
+    price: 289,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2d",
+    name: "Desi Chana",
+    description: "Small, nutty chickpeas commonly used in traditional curries.",
+    price: 279,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2e",
+    name: "Chana Dal",
+    description: "Split and polished chickpeas for dals, soups, and savory snacks.",
+    price: 269,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2f",
+    name: "Kidney Beans",
+    description: "Rich, firm kidney beans for rajma, soups, and bean bowls.",
+    price: 349,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2g",
+    name: "Black Beans",
+    description: "Nutritious black beans for curries, salads, and rice bowls.",
+    price: 359,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2h",
+    name: "Pinto Beans",
+    description: "Creamy pinto beans suited to soups, stews, and fillings.",
+    price: 349,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2i",
+    name: "Black-Eyed Peas",
+    description: "Mild, versatile peas for salads, curries, and wholesome meals.",
+    price: 299,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2j",
+    name: "Toor Dal",
+    description: "Popular yellow split pigeon peas for comforting everyday dals.",
+    price: 289,
+    category: "Pulses",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "2k",
+    name: "Moong Dal",
+    description: "Easy-to-digest split green gram for light dals and khichdi.",
     price: 299,
     category: "Pulses",
     image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80",
   },
   {
-    _id: "2b",
-    name: "Chickpeas",
-    description: "Creamy, fiber-rich chickpeas for hummus, curries, and salads.",
-    price: 289,
+    _id: "2l",
+    name: "Urad Dal",
+    description: "Creamy black gram dal used in dals, idli, and dosa batter.",
+    price: 309,
     category: "Pulses",
-    image: "https://images.unsplash.com/photo-1519098053891-0c8f18f3fdbb?auto=format&fit=crop&w=800&q=80",
+    image: "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=800&q=80",
   },
   {
     _id: "3",
@@ -115,6 +195,86 @@ const fallbackProducts = [
     price: 699,
     category: "Fruit",
     image: "https://images.unsplash.com/photo-1553279768-865429fa0078?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3d",
+    name: "Fresh Papaya",
+    description: "Sweet, soft papaya packed with digestive enzymes and vitamins.",
+    price: 299,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1617112848923-cc2234396a8c?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3e",
+    name: "Fresh Pineapple",
+    description: "Juicy tropical pineapple with a bright sweet-tart flavor.",
+    price: 399,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1550258987-190a2d41a8ba?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3f",
+    name: "Seedless Grapes",
+    description: "Crunchy seedless grapes for snacks, desserts, and salads.",
+    price: 349,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1537640538966-79f369143f8f?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3g",
+    name: "Strawberries",
+    description: "Fresh strawberries with a naturally sweet and juicy flavor.",
+    price: 449,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1464965911861-746a04b4bca6?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3h",
+    name: "Green Kiwi",
+    description: "Tangy green kiwi rich in vitamin C and natural sweetness.",
+    price: 499,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1585059895524-72359e06133a?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3i",
+    name: "Pomegranate",
+    description: "Ruby-red pomegranate arils packed with juice and antioxidants.",
+    price: 399,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1541344999736-83eca272f6fc?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3j",
+    name: "Pink Guava",
+    description: "Fragrant pink guava with soft flesh and a refreshing finish.",
+    price: 249,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1536511132770-e5058c7e8c8b?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3k",
+    name: "Sweet Lime",
+    description: "Mildly sweet citrus fruit ideal for fresh juice and snacks.",
+    price: 299,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1590502593747-42a996133562?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3l",
+    name: "Tender Coconut",
+    description: "Fresh tender coconut with naturally sweet hydrating water.",
+    price: 349,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1580984969071-a8da565e5f5b?auto=format&fit=crop&w=800&q=80",
+  },
+  {
+    _id: "3m",
+    name: "Watermelon",
+    description: "Refreshing, juicy watermelon slices for a cooling fruit snack.",
+    price: 279,
+    category: "Fruit",
+    image: "https://images.unsplash.com/photo-1563114773-84221bd62daa?auto=format&fit=crop&w=800&q=80",
   },
   {
     _id: "4",
@@ -290,7 +450,8 @@ export default function Storefront() {
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          setProducts(data);
+          const apiNames = new Set(data.map((product) => String(product.name || "").trim().toLowerCase()));
+          setProducts([...data, ...fallbackProducts.filter((product) => !apiNames.has(String(product.name || "").trim().toLowerCase()))]);
         } else {
           setProducts(fallbackProducts);
         }
@@ -298,30 +459,88 @@ export default function Storefront() {
       .catch(() => setProducts(fallbackProducts));
   }, []);
 
+  useEffect(() => {
+    const elements = document.querySelectorAll(".reveal-on-scroll:not(.is-visible)");
+
+    if (!("IntersectionObserver" in window)) {
+      elements.forEach((element) => element.classList.add("is-visible"));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries, currentObserver) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            currentObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -32px 0px" },
+    );
+
+    elements.forEach((element, index) => {
+      element.style.setProperty("--reveal-delay", `${Math.min(index * 55, 330)}ms`);
+      observer.observe(element);
+    });
+
+    return () => observer.disconnect();
+  }, [products.length]);
+
   return (
     <div className="storefront-shell">
       <Navbar />
       <main className="storefront-main">
         <div className="top-spotlight">
-          <section
-            className="daily-deals-panel"
-            style={{
-              background: "linear-gradient(135deg, #f5faf2 0%, #fff9ef 100%)",
-              borderRadius: "24px",
-              border: "1px solid #dfeccf",
-              padding: "18px 20px",
-              overflow: "hidden",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
+          <section className="hero-section storefront-hero">
+            <div className="hero-copy-column">
+              <span className="hero-eyebrow">
+                <span className="hero-status-dot" />
+                Fresh from local farms
+              </span>
+              <h2 className="hero-title">
+                Good food.
+                <br />
+                <em>Better days.</em>
+              </h2>
+              <p className="hero-copy">
+                Seasonal produce, pantry favorites, and little things that make every meal feel good.
+              </p>
+              <div className="hero-tags">
+                <span className="hero-tag">Organic produce</span>
+                <span className="hero-tag">Same-day delivery</span>
+                <span className="hero-tag">Local farmers</span>
+              </div>
+              <Link to="/category/vegetables" className="hero-cta">
+                Shop the harvest <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <div className="hero-art-orbit" />
+              <div className="hero-art-core">
+                <span>🥬</span>
+                <span className="hero-art-fruit">🍊</span>
+              </div>
+              <span className="hero-art-spark hero-art-spark-one">✳</span>
+              <span className="hero-art-spark hero-art-spark-two">✦</span>
+              <div className="hero-float-card hero-float-card-top">
+                <span className="hero-float-icon">✿</span>
+                <span><strong>Picked today</strong><small>Fresh from the farm</small></span>
+              </div>
+              <div className="hero-float-card hero-float-card-bottom">
+                <span className="hero-float-icon">↗</span>
+                <span><strong>Good things grow</strong><small>Shop local, eat well</small></span>
+              </div>
+            </div>
+          </section>
+
+          <section className="daily-deals-panel reveal-on-scroll">
+            <div className="deal-panel-header">
               <div>
-                <span style={{ display: "inline-block", background: "#ffefc9", color: "#8a4e00", borderRadius: "999px", padding: "6px 12px", fontWeight: 800, fontSize: "0.75rem", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  Daily deals
-                </span>
+                <span className="deal-kicker">✦ Daily deals</span>
+                <h2>Fresh picks, better prices.</h2>
               </div>
-              <div style={{ background: "#1d8f56", color: "white", borderRadius: "12px", padding: "10px 14px", fontWeight: 700 }}>
-                Ends in {timeLeft}
-              </div>
+              <div className="deal-countdown"><span /> Ends in {timeLeft}</div>
             </div>
 
             <div className="daily-deal-viewport" aria-roledescription="carousel" aria-label="Daily deals">
@@ -348,7 +567,7 @@ export default function Storefront() {
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", marginTop: "18px" }}>
+            <div className="deal-selector">
               {deals.map((deal, index) => {
                 const isActive = index === activeDealIndex;
                 return (
@@ -357,64 +576,30 @@ export default function Storefront() {
                     type="button"
                     onClick={() => setActiveDealIndex(index)}
                     aria-pressed={isActive}
-                    style={{
-                      textAlign: "left",
-                      fontFamily: "inherit",
-                      background: isActive ? "#ffffff" : "#eef7ed",
-                      border: isActive ? "1px solid #d9e9d5" : "1px solid #e7eee7",
-                      borderRadius: "14px",
-                      padding: "12px 14px",
-                      cursor: "pointer",
-                      boxShadow: isActive ? "0 8px 18px rgba(29, 143, 86, 0.12)" : "none",
-                      transform: isActive ? "translateY(-2px)" : "none",
-                      transition: "all 0.3s ease",
-                    }}
+                    className={`deal-selector-button${isActive ? " is-active" : ""}`}
                   >
-                    <div style={{ color: isActive ? "#1d8f56" : "#6b776d", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>{deal.product}</div>
-                    <div style={{ marginTop: "6px", fontWeight: 800, color: "#1f2d1f" }}>{deal.title}</div>
+                    <span>{deal.product}</span>
+                    <strong>{deal.title}</strong>
                   </button>
                 );
               })}
             </div>
           </section>
-
-          <section
-            className="hero-section compact-hero"
-            style={{ minHeight: "170px", padding: "12px 14px", display: "flex", alignItems: "center" }}
-          >
-            <div className="compact-hero-copy" style={{ width: "100%" }}>
-              <span className="badge-pill" style={{ background: "rgba(255,255,255,0.16)", color: "white", fontSize: "0.62rem", padding: "5px 8px" }}>
-                Fresh from local farms
-              </span>
-              <h2 className="hero-title" style={{ fontSize: "0.94rem", margin: "8px 0" }}>
-                Healthy groceries, delivered with care.
-              </h2>
-              <p className="hero-copy" style={{ fontSize: "0.68rem", lineHeight: 1.4 }}>
-                Discover organic produce, pantry staples, and seasonal favorites in one beautifully curated marketplace.
-              </p>
-              <div className="hero-tags" style={{ marginTop: "8px", gap: "6px" }}>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Organic produce</span>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Same-day delivery</span>
-                <span className="hero-tag" style={{ fontSize: "0.6rem", padding: "5px 7px" }}>Local farmers</span>
-              </div>
-            </div>
-          </section>
         </div>
 
-        <div style={{ margin: "20px 0 12px", display: "flex", flexWrap: "wrap", gap: "12px" }}>
+        <div className="category-rail reveal-on-scroll">
           {categories.map((category) => (
             <Link
               key={category}
               to={`/category/${category.toLowerCase()}`}
-              className="badge-pill"
-              style={{ textDecoration: "none", background: "#edf8eb", color: "#2f5d37" }}
+              className="badge-pill category-link"
             >
               {category}
             </Link>
           ))}
         </div>
 
-        <div className="content-grid">
+        <div className="content-grid reveal-on-scroll">
           <div className="products-panel">
             <div className="section-header">
               <div>
@@ -425,13 +610,14 @@ export default function Storefront() {
             </div>
             <div className="product-grid">
               {products.map((product) => (
-                <ProductCard key={product._id || product.name} product={product} />
+                <ProductCard key={product._id || product.name} product={product} reveal />
               ))}
             </div>
           </div>
         </div>
 
         <footer
+          className="storefront-footer reveal-on-scroll"
           style={{
             marginTop: "30px",
             background: "linear-gradient(135deg, #173626 0%, #0f271c 100%)",
@@ -587,6 +773,7 @@ export default function Storefront() {
                 <div style={{ display: "flex", gap: "8px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "14px", padding: "8px 8px 8px 14px" }}>
                   <input
                     type="email"
+                    aria-label="Email address for newsletter"
                     placeholder="Your email"
                     style={{
                       flex: 1,

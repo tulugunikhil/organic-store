@@ -8,6 +8,10 @@ export default function UserPage() {
   const { user } = useContext(AuthContext);
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [payingOrderId, setPayingOrderId] = useState("");
+  const [paymentError, setPaymentError] = useState("");
 
   useEffect(() => {
     if (!user?.token) {
@@ -15,12 +19,55 @@ export default function UserPage() {
       return;
     }
 
-    fetch("/api/orders/mine", { headers: { Authorization: `Bearer ${user.token}` } })
-      .then((response) => (response.ok ? response.json() : []))
-      .then((data) => setOrders(Array.isArray(data) ? data : []))
-      .catch(() => setOrders([]))
-      .finally(() => setOrdersLoading(false));
+    let active = true;
+    const loadOrders = async () => {
+      try {
+        const response = await fetch("/api/orders/mine", { headers: { Authorization: `Bearer ${user.token}` } });
+        if (!response.ok) throw new Error("Could not load orders.");
+        const data = await response.json();
+        if (active) {
+          setOrders(Array.isArray(data) ? data : []);
+          setOrdersError("");
+        }
+      } catch (error) {
+        if (active) setOrdersError(error.message || "Could not load orders.");
+      } finally {
+        if (active) setOrdersLoading(false);
+      }
+    };
+
+    loadOrders();
+    const timer = window.setInterval(loadOrders, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [user?.token]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleConfirmPayment = async (orderId) => {
+    if (!user?.token) return;
+
+    try {
+      setPaymentError("");
+      setPayingOrderId(orderId);
+      const response = await fetch(`/api/orders/${orderId}/pay`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not confirm payment.");
+      setOrders((current) => current.map((order) => order.id === orderId ? data : order));
+    } catch (error) {
+      setPaymentError(error.message || "Could not confirm payment.");
+    } finally {
+      setPayingOrderId("");
+    }
+  };
 
   if (!user) {
     return (
@@ -76,6 +123,8 @@ export default function UserPage() {
         <div className="content-grid" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
           <section className="cart-card" style={{ padding: "20px" }}>
             <h3 className="section-title">Orders</h3>
+            {ordersError && <p role="alert" style={{ color: "#b91c1c" }}>{ordersError}</p>}
+            {paymentError && <p role="alert" style={{ color: "#b91c1c" }}>{paymentError}</p>}
             <div style={{ marginTop: "10px" }}>
               {ordersLoading && <p className="section-subtitle">Loading orders...</p>}
               {!ordersLoading && orders.length === 0 && <p className="section-subtitle">No saved orders yet.</p>}
@@ -84,6 +133,20 @@ export default function UserPage() {
                   <strong>{order.id}</strong>
                   <div className="cart-item-price">{order.items?.map((item) => `${item.name} x${item.quantity}`).join(", ")}</div>
                   <div className="cart-item-price">Status: {order.status} | Total: ₹{order.total}</div>
+                  {order.status === "Queued" && (
+                    <div className="cart-item-price">Waiting for stock. Your 2-minute payment window starts when the reservation is ready.</div>
+                  )}
+                  {order.status === "Awaiting payment" && (
+                    <div style={{ marginTop: "8px" }}>
+                      <div className="cart-item-price">
+                        Payment time remaining: {Math.floor(Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - now) / 1000)) / 60)}:{String(Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - now) / 1000)) % 60).padStart(2, "0")}
+                      </div>
+                      <button className="primary-btn" type="button" onClick={() => handleConfirmPayment(order.id)} disabled={payingOrderId === order.id || new Date(order.paymentExpiresAt).getTime() <= now}>
+                        {payingOrderId === order.id ? "Confirming..." : "Complete demo payment"}
+                      </button>
+                    </div>
+                  )}
+                  {order.status === "Expired" && <div className="cart-item-price">Payment time expired; stock was offered to the next customer.</div>}
                 </div>
               ))}
             </div>

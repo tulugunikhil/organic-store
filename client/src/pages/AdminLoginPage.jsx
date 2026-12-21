@@ -5,7 +5,7 @@ import { AuthContext } from "../context/AuthContext";
 export default function AdminLoginPage() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: "admin@pureharvest.com", password: "admin123" });
+  const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -99,11 +99,11 @@ export default function AdminLoginPage() {
             <button className="primary-btn" type="submit" disabled={loading} style={{ width: "100%", marginTop: "6px" }}>
               {loading ? "Signing in..." : "Login as Admin"}
             </button>
+            <Link to="/auth/reset-password" className="text-link" style={{ display: "inline-block", marginTop: "12px" }}>
+              Forgot your password?
+            </Link>
           </form>
 
-          <div style={{ marginTop: "14px", fontSize: "0.92rem", color: "#465448" }}>
-            Demo admin credentials: <strong>admin@pureharvest.com</strong> / <strong>admin123</strong>
-          </div>
         </section>
       </main>
     </div>

@@ -131,10 +131,10 @@ export default function Dashboard() {
     }));
 
   return (
-    <div style={{ background: "linear-gradient(180deg, #f3f6f8 0%, #eef3f8 100%)", minHeight: "100vh" }}>
+    <div className="admin-dashboard" style={{ background: "linear-gradient(180deg, #f3f6f8 0%, #eef3f8 100%)", minHeight: "100vh" }}>
       <Navbar />
-      <div style={{ maxWidth: "1220px", margin: "0 auto", padding: "28px 20px 40px" }}>
-        <section style={{ background: "linear-gradient(135deg, #0e2a3a 0%, #183f4d 100%)", borderRadius: "26px", padding: "28px", boxShadow: "0 18px 38px rgba(15, 35, 49, 0.22)", display: "grid", gridTemplateColumns: "1.4fr 0.8fr", gap: "20px", color: "white", marginBottom: "28px" }}>
+      <main className="admin-dashboard-content" style={{ maxWidth: "1220px", margin: "0 auto", padding: "28px 20px 40px" }}>
+        <section className="dashboard-hero-layout" style={{ background: "linear-gradient(135deg, #0e2a3a 0%, #183f4d 100%)", borderRadius: "26px", padding: "28px", boxShadow: "0 18px 38px rgba(15, 35, 49, 0.22)", display: "grid", gap: "20px", color: "white", marginBottom: "28px" }}>
           <div>
             <span style={{ display: "inline-block", background: "rgba(255,255,255,0.12)", color: "white", borderRadius: "999px", padding: "8px 12px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", fontSize: "0.72rem" }}>
               Admin portal
@@ -150,7 +150,7 @@ export default function Dashboard() {
               <span style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", padding: "8px 10px", borderRadius: "999px", fontSize: "0.8rem" }}>Inventory insights</span>
               <span style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", padding: "8px 10px", borderRadius: "999px", fontSize: "0.8rem" }}>Admin actions</span>
             </div>
-          </div>
+            </div>
 
           <div style={{ background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "20px", padding: "18px" }}>
             <h3 style={{ marginTop: 0, marginBottom: "14px", fontSize: "1.1rem" }}>Admin profile</h3>
@@ -192,19 +192,19 @@ export default function Dashboard() {
             { label: "Best seller", value: summary.bestSeller, hint: "Most units purchased", accent: "#fff0f2" },
           ].map((card) => (
             <div key={card.label} style={{ background: card.accent, border: "1px solid #e7eadf", borderRadius: "18px", padding: "18px", boxShadow: "0 12px 28px rgba(0,0,0,0.04)" }}>
-              <div style={{ color: "#6b776d", fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>{card.label}</div>
+              <div style={{ color: "#5f6b61", fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>{card.label}</div>
               <div style={{ marginTop: "10px", fontSize: "1.8rem", fontWeight: 800, color: "#183323" }}>{card.value}</div>
               <div style={{ marginTop: "8px", color: "#4d5e53", fontSize: "0.86rem" }}>{card.hint}</div>
             </div>
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.6fr", gap: "20px" }}>
+        <div className="dashboard-content-layout" style={{ display: "grid", gap: "20px" }}>
           <section id="inventory-section" style={{ background: "white", border: "1px solid #ebefea", borderRadius: "20px", padding: "20px", boxShadow: "0 12px 28px rgba(0,0,0,0.04)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
               <div>
                 <h3 style={{ margin: 0, color: "#173626", fontSize: "1.2rem" }}>Inventory</h3>
-                <div style={{ color: "#6b776d", fontSize: "0.88rem", marginTop: "4px" }}>Product performance and stock</div>
+                <div style={{ color: "#5f6b61", fontSize: "0.88rem", marginTop: "4px" }}>Product performance and stock</div>
               </div>
               <span style={{ background: "#edf8eb", color: "#2e7d32", borderRadius: "999px", padding: "6px 10px", fontWeight: 700, fontSize: "0.75rem" }}>Updated today</span>
             </div>
@@ -261,7 +261,7 @@ export default function Dashboard() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
             <div>
               <h3 style={{ margin: 0, color: "#173626", fontSize: "1.2rem" }}>Store orders</h3>
-              <div style={{ color: "#6b776d", fontSize: "0.88rem", marginTop: "4px" }}>Recent customer purchases and delivery status</div>
+              <div style={{ color: "#5f6b61", fontSize: "0.88rem", marginTop: "4px" }}>Recent customer purchases and delivery status</div>
             </div>
             <span style={{ background: "#f7f3e8", color: "#6b4f11", borderRadius: "999px", padding: "6px 10px", fontWeight: 700, fontSize: "0.75rem" }}>{ordersLoading ? "Loading orders..." : `${orders.length} orders`}</span>
           </div>
@@ -279,7 +279,7 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 {!ordersLoading && !ordersError && orders.length === 0 && (
-                  <tr><td colSpan={5} style={{ padding: "18px 10px", color: "#6b776d", textAlign: "center" }}>No orders yet.</td></tr>
+                  <tr><td colSpan={5} style={{ padding: "18px 10px", color: "#5f6b61", textAlign: "center" }}>No orders yet.</td></tr>
                 )}
                 {!ordersError && orders.map((order) => (
                   <tr key={order.id} style={{ borderBottom: "1px solid #eef1ea" }}>
@@ -307,7 +307,7 @@ export default function Dashboard() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "16px" }}>
             <div>
               <h3 style={{ margin: 0, color: "#173626", fontSize: "1.2rem" }}>Customer database</h3>
-              <div style={{ color: "#6b776d", fontSize: "0.88rem", marginTop: "4px" }}>Registered customers and their latest saved delivery address</div>
+              <div style={{ color: "#5f6b61", fontSize: "0.88rem", marginTop: "4px" }}>Registered customers and their latest saved delivery address</div>
             </div>
             <span style={{ background: "#edf8eb", color: "#2e7d32", borderRadius: "999px", padding: "6px 10px", fontWeight: 700, fontSize: "0.75rem" }}>{customersLoading ? "Loading customers..." : `${customers.length} customers`}</span>
           </div>
@@ -327,7 +327,7 @@ export default function Dashboard() {
               <tbody>
                 {customersLoading ? null : customers.length === 0 && !customersError ? (
                   <tr>
-                    <td colSpan={5} style={{ padding: "18px 10px", color: "#6b776d", textAlign: "center" }}>No customer records found.</td>
+                    <td colSpan={5} style={{ padding: "18px 10px", color: "#5f6b61", textAlign: "center" }}>No customer records found.</td>
                   </tr>
                 ) : !customersError && (
                   customers.map((customer) => (
@@ -348,7 +348,7 @@ export default function Dashboard() {
             </table>
           </div>
         </section>
-      </div>
+      </main>
 
       <AddProductModal open={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleAddProduct} />
       <Toast message="Product added" visible={toast} />

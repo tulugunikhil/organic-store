@@ -15,6 +15,7 @@ const orderSchema = new mongoose.Schema(
         name: { type: String, required: true },
         price: { type: Number, required: true },
         quantity: { type: Number, default: 1 },
+        reservationId: { type: String, default: "" },
       },
     ],
     delivery: {
@@ -35,7 +36,9 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, required: true },
     deliveryFee: { type: Number, required: true },
     total: { type: Number, required: true },
-    status: { type: String, default: "Placed" },
+    status: { type: String, default: "Queued" },
+    paymentExpiresAt: { type: Date, default: null },
+    reservationsClearedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

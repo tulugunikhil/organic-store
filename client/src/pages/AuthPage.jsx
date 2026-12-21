@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 
@@ -10,7 +10,80 @@ export default function AuthPage() {
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
+  const googleButtonRef = useRef(null);
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+  const handleGoogleCredential = async ({ credential }) => {
+    setError("");
+    if (!credential) {
+      setError("Google did not return a sign-in credential.");
+      return;
+    }
+
+    try {
+      setGoogleLoading(true);
+      const response = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Google sign-in failed.");
+      login({ token: data.token, ...data.user });
+      navigate("/");
+    } catch (err) {
+      setError(err.message || "Google sign-in failed.");
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "login" || otpSent || !googleClientId || !googleButtonRef.current) return undefined;
+
+    let active = true;
+    let script = document.querySelector('script[data-google-identity="true"]');
+    if (!script) {
+      script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.dataset.googleIdentity = "true";
+      document.head.appendChild(script);
+    }
+
+    const renderGoogleButton = () => {
+      if (!active || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: handleGoogleCredential,
+      });
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        width: 320,
+      });
+    };
+    const handleScriptError = () => {
+      if (active) setError("Could not load Google sign-in. Please try again.");
+    };
+
+    if (window.google?.accounts?.id) renderGoogleButton();
+    else script.addEventListener("load", renderGoogleButton);
+    script.addEventListener("error", handleScriptError);
+
+    return () => {
+      active = false;
+      script.removeEventListener("load", renderGoogleButton);
+      script.removeEventListener("error", handleScriptError);
+      googleButtonRef.current?.replaceChildren();
+    };
+  }, [mode, otpSent, googleClientId]);
 
   const handleSellerShortcut = () => {
     navigate("/auth/seller");
@@ -29,33 +102,35 @@ export default function AuthPage() {
         setError("Please fill in all fields.");
         return;
       }
-      if (form.password.length < 6) {
-        setError("Password must be at least 6 characters.");
+      if (form.password.length < 8) {
+        setError("Password must be at least 8 characters.");
         return;
       }
       if (form.password !== form.confirmPassword) {
         setError("Passwords do not match.");
         return;
       }
-      const registerResponse = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: form.email.split("@")[0], email: form.email, phone: form.phone, password: form.password, role: "buyer" }),
-      });
-      const registerData = await registerResponse.json();
-      if (!registerResponse.ok) throw new Error(registerData.message || "Registration failed");
-      login({ token: registerData.token, email: registerData.user.email, phone: form.phone, name: registerData.user.name, role: "buyer" });
-      navigate("/");
+      try {
+        setLoading(true);
+        const registerResponse = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: form.email.split("@")[0], email: form.email, phone: form.phone, password: form.password, role: "buyer" }),
+        });
+        const registerData = await registerResponse.json();
+        if (!registerResponse.ok) throw new Error(registerData.message || "Registration failed");
+        login({ token: registerData.token, email: registerData.user.email, phone: form.phone, name: registerData.user.name, role: "buyer" });
+        navigate("/");
+      } catch (err) {
+        setError(err.message || "Registration failed");
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
     if (!form.email || !form.password) {
       setError("Email or mobile number and password are required.");
-      return;
-    }
-
-    if (form.email.toLowerCase() === "admin@pureharvest.com" || form.email.toLowerCase() === "seller@pureharvest.com") {
-      setError("Use the dedicated seller or admin login page for those accounts.");
       return;
     }
 
@@ -105,7 +180,7 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="auth-shell">
+    <main className="auth-shell">
       <div className="auth-scene">
         <aside className="auth-visual">
           <div className="auth-visual-glow" />
@@ -120,7 +195,7 @@ export default function AuthPage() {
               <span>PureHarvest</span>
             </div>
 
-            <div className="auth-visual-image" aria-label="Fresh produce reel preview" />
+            <div className="auth-visual-image" role="img" aria-label="Fresh produce reel preview" />
 
             <div className="auth-visual-bottom">
               <div>
@@ -160,7 +235,7 @@ export default function AuthPage() {
             </button>
           </div>
 
-          <div className="auth-copy-block">
+          <div key={`copy-${mode}`} className="auth-copy-block auth-mode-enter">
             <h2>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
             <p>
               {mode === "login"
@@ -176,7 +251,7 @@ export default function AuthPage() {
           )}
 
           {mode === "login" && otpSent ? (
-            <form onSubmit={handleVerifyOtp} className="auth-form">
+            <form key="verify-otp" onSubmit={handleVerifyOtp} className="auth-form auth-mode-enter">
               <label className="auth-field">
                 <span>Login OTP</span>
                 <input type="text" inputMode="numeric" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="Enter 6-digit OTP" />
@@ -189,7 +264,7 @@ export default function AuthPage() {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleSubmit} className="auth-form">
+            <form key={`form-${mode}`} onSubmit={handleSubmit} className="auth-form auth-mode-enter">
               <label className="auth-field">
                 <span>Email or mobile number</span>
                 <input
@@ -209,20 +284,45 @@ export default function AuthPage() {
 
               <label className="auth-field">
                 <span>Password</span>
-                <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" />
+                <input type="password" minLength={mode === "register" ? 8 : undefined} maxLength={mode === "register" ? 128 : undefined} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" />
               </label>
+
+              {mode === "login" && (
+                <Link to="/auth/reset-password" className="text-link" style={{ alignSelf: "flex-end" }}>
+                  Forgot your password?
+                </Link>
+              )}
 
               {mode === "register" && (
                 <label className="auth-field">
                   <span>Confirm password</span>
-                  <input type="password" value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Re-enter your password" />
+                  <input type="password" minLength={8} maxLength={128} value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Re-enter your password" />
                 </label>
               )}
 
               <button className="primary-btn auth-submit" type="submit" disabled={loading}>
-                {mode === "login" ? (loading ? "Sending OTP..." : "Send login OTP") : "Create account"}
+                {mode === "login"
+                  ? (loading ? "Sending OTP..." : "Send login OTP")
+                  : (loading ? "Creating account..." : "Create account")}
               </button>
             </form>
+          )}
+
+          {mode === "login" && !otpSent && (
+            <div className="google-login-option">
+              {googleClientId ? (
+                <div ref={googleButtonRef} />
+              ) : (
+                <button
+                  type="button"
+                  className="google-login-fallback"
+                  onClick={() => setError("Google sign-in requires VITE_GOOGLE_CLIENT_ID and GOOGLE_CLIENT_ID to be configured.")}
+                >
+                  Continue with Google
+                </button>
+              )}
+              {googleLoading && <p role="status">Signing in with Google...</p>}
+            </div>
           )}
 
           <div className="auth-divider"><span>or continue with</span></div>
@@ -244,6 +344,6 @@ export default function AuthPage() {
           </Link>
         </section>
       </div>
-    </div>
+    </main>
   );
 }

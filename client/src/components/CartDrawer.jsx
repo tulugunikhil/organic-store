@@ -10,7 +10,7 @@ export default function CartDrawer() {
       <div className="cart-header">
         <div>
           <h2 className="cart-title">Your cart</h2>
-          <p style={{ margin: "4px 0 0", color: "#6b776d", fontSize: "0.92rem" }}>Fresh picks ready to checkout</p>
+          <p style={{ margin: "4px 0 0", color: "#5f6b61", fontSize: "0.92rem" }}>Fresh picks ready to checkout</p>
         </div>
         <span className="badge-pill">{cart.length} item{cart.length === 1 ? "" : "s"}</span>
       </div>
