@@ -1,5 +1,5 @@
 const express = require("express");
-const { register, login, getUsers, requestSellerOtp, verifySellerOtp, requestBuyerOtp, verifyBuyerOtp } = require("../controllers/authController");
+const { register, login, googleLogin, getUsers, requestSellerOtp, verifySellerOtp, requestBuyerOtp, verifyBuyerOtp, requestPasswordReset, resetPassword } = require("../controllers/authController");
 const authMiddleware = require("../middleware/authMiddleware");
 const requireAdmin = require("../middleware/requireAdmin");
 const { rateLimit } = require("express-rate-limit");
@@ -22,10 +22,13 @@ const otpLimiter = rateLimit({
 
 router.post("/register", authLimiter, register);
 router.post("/login", authLimiter, login);
+router.post("/google", authLimiter, googleLogin);
 router.post("/seller/request-otp", authLimiter, otpLimiter, requestSellerOtp);
 router.post("/seller/verify-otp", otpLimiter, verifySellerOtp);
 router.post("/buyer/request-otp", authLimiter, otpLimiter, requestBuyerOtp);
 router.post("/buyer/verify-otp", otpLimiter, verifyBuyerOtp);
+router.post("/request-password-reset", authLimiter, otpLimiter, requestPasswordReset);
+router.post("/reset-password", authLimiter, otpLimiter, resetPassword);
 router.get("/users", authMiddleware, requireAdmin, getUsers);
 
 module.exports = router;

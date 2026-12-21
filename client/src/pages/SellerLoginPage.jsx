@@ -143,6 +143,9 @@ export default function SellerLoginPage() {
             <button className="primary-btn" type="submit" style={{ width: "100%", marginTop: "6px" }} disabled={loading}>
               {loading ? "Sending OTP..." : "Send login OTP"}
             </button>
+            <Link to="/auth/reset-password" className="text-link" style={{ display: "inline-block", marginTop: "12px" }}>
+              Forgot your password?
+            </Link>
           </form> : <form onSubmit={handleVerifyOtp}>
             <label style={{ display: "block", marginBottom: "10px" }}>
               <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>Email OTP</span>

@@ -5,6 +5,7 @@ const routes = [
   "/auth",
   "/auth/seller",
   "/auth/admin",
+  "/auth/reset-password",
   "/seller",
   "/dashboard",
   "/checkout",
@@ -50,4 +51,23 @@ test("application routes render without browser errors", async ({ page }) => {
   }
 
   expect(pageErrors).toEqual([]);
+});
+
+test("registration shows API errors instead of failing silently", async ({ page }) => {
+  await page.route("**/api/auth/register", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "User already exists." }),
+    })
+  );
+  await page.goto("/auth");
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await page.getByRole("textbox", { name: "Email or mobile number" }).fill("existing@example.invalid");
+  await page.getByRole("textbox", { name: "Phone number" }).fill("+919876543210");
+  await page.getByRole("textbox", { name: "Password", exact: true }).fill("valid-password");
+  await page.getByRole("textbox", { name: "Confirm password" }).fill("valid-password");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await expect(page.locator(".auth-alert")).toHaveText("User already exists.");
 });

@@ -9,6 +9,8 @@ A full-stack organic grocery marketplace built with React + Vite on the frontend
 - Checkout with per-product FIFO stock queues and a two-minute online-payment reservation
 - Demo payment confirmation; card and UPI payments are not actually processed
 - Buyer, seller, and admin login flow
+- Email OTP password recovery for buyer, seller, and admin accounts
+- Five consecutive failed password attempts lock sign-in for 30 minutes and trigger an email alert
 - Seller dashboard to add products and view stock
 - Admin dashboard for store overview and inventory insights
 - Demo backend mode with fallback product catalog when MongoDB is not configured
@@ -31,6 +33,10 @@ Frontend:
 1. cd client
 2. npm install
 
+Configure SMTP in `server/.env` to send password-reset codes and failed-login lockout alerts. Without SMTP, the lockout still applies and is shown on sign-in, but the email alert cannot be delivered.
+
+Google sign-in requires an OAuth 2.0 Web client ID. Set the same ID as `GOOGLE_CLIENT_ID` in `server/.env` and `VITE_GOOGLE_CLIENT_ID` in `client/.env`, allow your local origin (for example `http://localhost:5173`) in Google Cloud, and restart both development servers.
+
 ### 2. Run the app
 
 Backend:
@@ -44,6 +50,18 @@ Frontend:
 The app will run at:
 - Frontend: http://localhost:5173
 - Backend: http://localhost:5000
+
+## Cloudflare Pages frontend with Cloud Run API
+
+The Vite frontend can be deployed to Cloudflare Pages while the Express API runs on Google Cloud Run. A Pages Function proxies `/api/*` requests to the configured `API_ORIGIN`, keeping browser API requests same-origin.
+
+1. Deploy the API with the existing GCP workflow. Add `GOOGLE_CLIENT_ID` as a GitHub Actions variable; the workflow passes it to Cloud Run for Google sign-in verification.
+2. Create a Cloudflare Pages project named `pureharvest` using Direct Upload. Add GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+3. In the Pages project settings, add `API_ORIGIN` as a variable for Production and Preview, using the public Cloud Run API URL (not a localhost address).
+4. Ensure the Google OAuth client allows the Pages domain as an authorized JavaScript origin.
+5. Push to `main` or run the **Cloudflare Pages** workflow manually. It builds `client/` and deploys `client/dist`.
+
+The Pages function and Google login require those environment values to be configured before production traffic is sent.
 
 ## Automatic deployment (GitHub Actions + Azure Container Apps)
 

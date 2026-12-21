@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { randomInt } = require("node:crypto");
 const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
+const { OAuth2Client } = require("google-auth-library");
 const Order = require("../models/Order");
 const OtpChallenge = require("../models/OtpChallenge");
 const User = require("../models/User");
@@ -10,7 +11,11 @@ const { hashPassword, verifyPassword } = require("../utils/password");
 
 const demoUsers = [];
 const developmentOtps = new Map();
+const demoLoginFailures = new Map();
 const MAX_OTP_ATTEMPTS = 5;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_DURATION_MS = 30 * 60 * 1000;
+const googleOAuthClient = new OAuth2Client();
 
 const mailTransport = process.env.SMTP_HOST
   ? nodemailer.createTransport({
@@ -92,7 +97,7 @@ const createUserRecord = async (data) => {
   return demoUser;
 };
 
-const configuredDemoAccount = ({ email, password }) => {
+const configuredDemoAccount = (email) => {
   if (!isDemoAuthEnabled()) return null;
   const accounts = [
     {
@@ -112,9 +117,27 @@ const configuredDemoAccount = ({ email, password }) => {
   return accounts.find((account) =>
     account.email &&
     account.password &&
-    normalizeIdentifier(account.email) === normalizeIdentifier(email) &&
-    account.password === password
+    normalizeIdentifier(account.email) === normalizeIdentifier(email)
   ) || null;
+};
+
+const recordDemoLoginFailure = async (email, account) => {
+  const key = normalizeIdentifier(email);
+  const current = demoLoginFailures.get(key);
+  const now = new Date();
+  if (current?.lockUntil && current.lockUntil > now) return;
+
+  const attempts = current?.lockUntil && current.lockUntil <= now
+    ? 1
+    : (current?.attempts || 0) + 1;
+  if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    const lockUntil = new Date(Date.now() + LOGIN_LOCK_DURATION_MS);
+    demoLoginFailures.set(key, { attempts, lockUntil });
+    await sendLoginLockNotification(account.email, lockUntil);
+    return;
+  }
+
+  demoLoginFailures.set(key, { attempts, lockUntil: null });
 };
 
 const findOrCreateLoginUser = async ({ email, password, role, gstNumber }) => {
@@ -122,15 +145,33 @@ const findOrCreateLoginUser = async ({ email, password, role, gstNumber }) => {
   let user = await findUserByIdentifier(email);
 
   if (user) {
+    if (isLoginLocked(user)) throw createAccountLockedError(user.lockUntil);
+    if (user.lockUntil && !await clearLoginFailures(user)) return null;
+
     const result = await verifyPassword(password, user.password);
-    if (!result.valid) return null;
+    if (!result.valid) {
+      const lockUntil = await recordFailedLogin(user);
+      if (lockUntil) throw createAccountLockedError(lockUntil);
+      return null;
+    }
     if (result.needsRehash) {
       user.password = await hashPassword(password);
       if (user.save) await user.save();
     }
   } else {
-    const demoAccount = configuredDemoAccount({ email, password });
+    const demoAccount = configuredDemoAccount(email);
     if (!demoAccount || (role && role !== demoAccount.role)) return null;
+    const loginFailure = demoLoginFailures.get(normalizeIdentifier(email));
+    if (loginFailure?.lockUntil && loginFailure.lockUntil > new Date()) {
+      throw createAccountLockedError(loginFailure.lockUntil);
+    }
+    if (demoAccount.password !== password) {
+      await recordDemoLoginFailure(email, demoAccount);
+      const updatedFailure = demoLoginFailures.get(normalizeIdentifier(email));
+      if (updatedFailure?.lockUntil) throw createAccountLockedError(updatedFailure.lockUntil);
+      return null;
+    }
+    demoLoginFailures.delete(normalizeIdentifier(email));
     user = await createUserRecord({
       name: demoAccount.name,
       email: demoAccount.email.toLowerCase(),
@@ -150,19 +191,120 @@ const findOrCreateLoginUser = async ({ email, password, role, gstNumber }) => {
     }
   }
 
+  if (!await clearLoginFailures(user)) return null;
   return user;
 };
 
-const sendOtpEmail = async (email, otp) => {
+const sendOtpEmail = async (email, otp, purpose = "login") => {
   if (!mailTransport) return false;
 
   await mailTransport.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
     to: email,
-    subject: "Your PureHarvest login code",
-    text: `Your PureHarvest login code is ${otp}. It expires in 10 minutes.`,
+    subject: purpose === "password-reset" ? "Reset your PureHarvest password" : "Your PureHarvest login code",
+    text: purpose === "password-reset"
+      ? `Your PureHarvest password reset code is ${otp}. It expires in 10 minutes.`
+      : `Your PureHarvest login code is ${otp}. It expires in 10 minutes.`,
   });
   return true;
+};
+
+const sendLoginLockNotification = async (email, lockUntil) => {
+  if (!mailTransport) {
+    console.warn("Account lock notification was not sent because SMTP is not configured.");
+    return false;
+  }
+
+  try {
+    await mailTransport.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: email,
+      subject: "Your PureHarvest account was temporarily locked",
+      text: `Your account was locked for 30 minutes after five failed sign-in attempts. The lock expires at ${lockUntil.toISOString()}. If this wasn't you, reset your password immediately.`,
+    });
+    return true;
+  } catch (error) {
+    console.error("Account lock notification failed:", error.message);
+    return false;
+  }
+};
+
+const isLoginLocked = (user) => user.lockUntil && new Date(user.lockUntil) > new Date();
+
+const clearLoginFailures = async (user) => {
+  const now = new Date();
+  if (user.save) {
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        $or: [
+          { lockUntil: { $exists: false } },
+          { lockUntil: null },
+          { lockUntil: { $lte: now } },
+        ],
+      },
+      { $set: { failedLoginAttempts: 0, lockUntil: null } },
+      { new: true }
+    ).select("failedLoginAttempts lockUntil");
+
+    if (!updatedUser) return false;
+  } else if (isLoginLocked(user)) {
+    return false;
+  }
+
+  user.failedLoginAttempts = 0;
+  user.lockUntil = null;
+  return true;
+};
+
+const recordFailedLogin = async (user) => {
+  const now = new Date();
+  if (!user.save) {
+    if (isLoginLocked(user)) return user.lockUntil;
+    user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+    if (user.failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+      user.lockUntil = new Date(Date.now() + LOGIN_LOCK_DURATION_MS);
+      await sendLoginLockNotification(user.email, user.lockUntil);
+      return user.lockUntil;
+    }
+    return null;
+  }
+
+  const availableLock = {
+    $or: [
+      { lockUntil: { $exists: false } },
+      { lockUntil: null },
+      { lockUntil: { $lte: now } },
+    ],
+  };
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id, ...availableLock },
+    { $inc: { failedLoginAttempts: 1 } },
+    { new: true }
+  ).select("failedLoginAttempts lockUntil");
+
+  if (!updatedUser) {
+    const currentUser = await User.findById(user._id).select("lockUntil");
+    return isLoginLocked(currentUser || {}) ? currentUser.lockUntil : null;
+  }
+  user.failedLoginAttempts = updatedUser.failedLoginAttempts;
+  if (updatedUser.failedLoginAttempts < MAX_FAILED_LOGIN_ATTEMPTS) return null;
+
+  const lockUntil = new Date(Date.now() + LOGIN_LOCK_DURATION_MS);
+  const lockedUser = await User.findOneAndUpdate(
+    { _id: user._id, failedLoginAttempts: { $gte: MAX_FAILED_LOGIN_ATTEMPTS }, ...availableLock },
+    { $set: { lockUntil } },
+    { new: true }
+  ).select("failedLoginAttempts lockUntil");
+
+  if (lockedUser) {
+    user.lockUntil = lockedUser.lockUntil;
+    await sendLoginLockNotification(user.email, lockedUser.lockUntil);
+    return lockedUser.lockUntil;
+  }
+
+  const currentUser = await User.findById(user._id).select("lockUntil");
+  return isLoginLocked(currentUser || {}) ? currentUser.lockUntil : null;
 };
 
 const otpKeyFor = (role, identifier) => `${role}:${normalizeIdentifier(identifier)}`;
@@ -232,8 +374,22 @@ const createTokenResponse = (user) => ({
 });
 
 const handleError = (res, label, error) => {
+  if (error.code === "ACCOUNT_LOCKED") {
+    const minutesRemaining = Math.max(1, Math.ceil((new Date(error.lockUntil) - Date.now()) / 60000));
+    return res.status(423).json({
+      message: `Sign-in is paused for ${minutesRemaining} more minute(s) after too many failed attempts. Reset your password if this wasn't you.`,
+    });
+  }
+
   console.error(`${label}:`, error);
   res.status(500).json({ message: "Authentication request failed." });
+};
+
+const createAccountLockedError = (lockUntil) => {
+  const error = new Error("Account sign-in is temporarily locked.");
+  error.code = "ACCOUNT_LOCKED";
+  error.lockUntil = lockUntil;
+  return error;
 };
 
 exports.register = async (req, res) => {
@@ -283,6 +439,61 @@ exports.login = async (req, res) => {
     res.json(createTokenResponse(user));
   } catch (error) {
     handleError(res, "User login failed", error);
+  }
+};
+
+exports.googleLogin = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    return res.status(503).json({ message: "Google sign-in is not configured." });
+  }
+
+  const { credential } = req.body;
+  if (typeof credential !== "string" || !credential) {
+    return res.status(400).json({ message: "A Google credential is required." });
+  }
+
+  let payload;
+  try {
+    const ticket = await googleOAuthClient.verifyIdToken({ idToken: credential, audience: clientId });
+    payload = ticket.getPayload();
+  } catch (error) {
+    console.warn("Google credential verification failed:", error.message);
+    return res.status(401).json({ message: "Google sign-in failed. Please try again." });
+  }
+
+  if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+    return res.status(401).json({ message: "Google sign-in requires a verified email address." });
+  }
+
+  try {
+    const email = payload.email.trim().toLowerCase();
+    let user = await findUserByIdentifier(email);
+
+    if (user) {
+      if (user.role !== "buyer") {
+        return res.status(403).json({ message: "Google sign-in is available for buyer accounts only." });
+      }
+      if (isLoginLocked(user)) throw createAccountLockedError(user.lockUntil);
+      if (!await clearLoginFailures(user)) {
+        return res.status(423).json({ message: "This account is temporarily locked. Try again later." });
+      }
+    } else {
+      user = await createUserRecord({
+        name: String(payload.name || email.split("@")[0]).trim(),
+        email,
+        phone: "",
+        password: crypto.randomBytes(32).toString("base64url"),
+        role: "buyer",
+        gstNumber: "",
+      });
+    }
+
+    return res.json(createTokenResponse(user));
+  } catch (error) {
+    handleError(res, "Google login failed", error);
   }
 };
 
@@ -364,6 +575,67 @@ exports.verifyBuyerOtp = async (req, res) => {
     return res.json(createTokenResponse(user));
   } catch (error) {
     handleError(res, "Buyer OTP verification failed", error);
+  }
+};
+
+exports.requestPasswordReset = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
+
+  try {
+    const email = String(req.body.email || "").trim();
+    if (!email || !email.includes("@")) {
+      return res.status(400).json({ message: "Enter a valid email address." });
+    }
+    if (!mailTransport && !isDemoAuthEnabled()) {
+      return res.status(503).json({ message: "Email-based password reset is unavailable until SMTP is configured." });
+    }
+
+    const user = await findUserByIdentifier(email);
+    if (!user) {
+      return res.json({ message: "If an account exists for that email, a reset code has been sent." });
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const key = otpKeyFor("password-reset", email);
+    await storeOtp(key, otp);
+    const sent = await sendOtpEmail(user.email, otp, "password-reset");
+
+    res.json({
+      message: "If an account exists for that email, a reset code has been sent.",
+      ...(!sent && isDemoAuthEnabled() ? { developmentOtp: otp } : {}),
+    });
+  } catch (error) {
+    handleError(res, "Password reset request failed", error);
+  }
+};
+
+exports.resetPassword = async (req, res) => {
+  if (!ensureAuthStorage(res)) return;
+
+  try {
+    const email = String(req.body.email || "").trim();
+    const { otp, password } = req.body;
+    if (!email || !email.includes("@") || !otp || typeof password !== "string") {
+      return res.status(400).json({ message: "Email, reset code, and new password are required." });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: "Password must be between 8 and 128 characters." });
+    }
+
+    const user = await findUserByIdentifier(email);
+    const key = otpKeyFor("password-reset", email);
+    if (!user || !await verifyOtp(key, otp)) {
+      return res.status(401).json({ message: "Invalid or expired reset code." });
+    }
+
+    user.password = await hashPassword(password);
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    if (user.save) await user.save();
+    demoLoginFailures.delete(normalizeIdentifier(email));
+    res.json({ message: "Password reset successfully." });
+  } catch (error) {
+    handleError(res, "Password reset failed", error);
   }
 };
 

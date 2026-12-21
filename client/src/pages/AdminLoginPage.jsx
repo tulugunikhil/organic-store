@@ -99,6 +99,9 @@ export default function AdminLoginPage() {
             <button className="primary-btn" type="submit" disabled={loading} style={{ width: "100%", marginTop: "6px" }}>
               {loading ? "Signing in..." : "Login as Admin"}
             </button>
+            <Link to="/auth/reset-password" className="text-link" style={{ display: "inline-block", marginTop: "12px" }}>
+              Forgot your password?
+            </Link>
           </form>
 
         </section>
