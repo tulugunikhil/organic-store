@@ -4,13 +4,40 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Build frontend
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Test backend
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+
   deploy:
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +51,9 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
-          for value in AWS_DEPLOY_ROLE_ARN AWS_S3_BUCKET CLOUDFRONT_DISTRIBUTION_ID GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+          for value in AWS_DEPLOY_ROLE_ARN AWS_S3_BUCKET CLOUDFRONT_DISTRIBUTION_ID GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GOOGLE_CLIENT_ID; do
             if [ -z "${!value}" ]; then
               echo "::error::Set $value as a GitHub Actions variable."
               exit 1
@@ -51,6 +79,32 @@ jobs:
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
+
+      - name: Determine CloudFront frontend origin
+        id: frontend-origin
+        env:
+          AWS_FRONTEND_ORIGIN: ${{ vars.AWS_FRONTEND_ORIGIN }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          frontend_origin="$AWS_FRONTEND_ORIGIN"
+          if [ -z "$frontend_origin" ]; then
+            domain="$(aws cloudfront get-distribution --id "$CLOUDFRONT_DISTRIBUTION_ID" --query 'Distribution.DomainName' --output text)"
+            frontend_origin="https://$domain"
+          fi
+          frontend_origin="${frontend_origin%/}"
+          case "$frontend_origin" in
+            https://*/*)
+              echo "::error::AWS_FRONTEND_ORIGIN must not include a path."
+              exit 1
+              ;;
+            https://*) ;;
+            *)
+              echo "::error::AWS_FRONTEND_ORIGIN must be an HTTPS origin."
+              exit 1
+              ;;
+          esac
+          echo "origin=$frontend_origin" >> "$GITHUB_OUTPUT"
+          echo "Frontend origin: $frontend_origin"
 
       - name: Store Azure MongoDB connection in Secret Manager
         env:
@@ -81,6 +135,9 @@ jobs:
           docker push "$image"
 
       - name: Deploy API to GCP Cloud Run
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          CORS_ORIGINS: ${{ steps.frontend-origin.outputs.origin }}
         run: |
           image="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/pureharvest/pureharvest-api:${{ github.sha }}"
           gcloud run deploy pureharvest-api \
@@ -92,10 +149,13 @@ jobs:
             --max-instances 2 \
             --memory 512Mi \
             --cpu 1 \
+            --update-env-vars "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID,CORS_ORIGINS=$CORS_ORIGINS" \
             --set-secrets "MONGO_URI=pureharvest-mongo-uri:latest,JWT_SECRET=pureharvest-jwt-secret:latest"
 
       - name: Build frontend
         working-directory: client
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
           npm ci
           npm run build
@@ -105,3 +165,8 @@ jobs:
 
       - name: Invalidate AWS CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
+      - name: Show frontend URL
+        env:
+          FRONTEND_ORIGIN: ${{ steps.frontend-origin.outputs.origin }}
+        run: echo "Frontend URL: $FRONTEND_ORIGIN"

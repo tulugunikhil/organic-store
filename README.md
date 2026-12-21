@@ -51,7 +51,7 @@ The app will run at:
 - Frontend: http://localhost:5173
 - Backend: http://localhost:5000
 
-## Cloudflare Pages frontend with Cloud Run API
+## Optional Cloudflare Pages frontend with Cloud Run API
 
 The Vite frontend can be deployed to Cloudflare Pages while the Express API runs on Google Cloud Run. A Pages Function proxies `/api/*` requests to the configured `API_ORIGIN`, keeping browser API requests same-origin.
 
@@ -59,13 +59,13 @@ The Vite frontend can be deployed to Cloudflare Pages while the Express API runs
 2. Create a Cloudflare Pages project named `pureharvest` using Direct Upload. Add GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 3. In the Pages project settings, add `API_ORIGIN` as a variable for Production and Preview, using the public Cloud Run API URL (not a localhost address).
 4. Ensure the Google OAuth client allows the Pages domain as an authorized JavaScript origin.
-5. Push to `main` or run the **Cloudflare Pages** workflow manually. It builds `client/` and deploys `client/dist`.
+5. Run the **Cloudflare Pages** workflow manually. The production deployment workflow uses AWS CloudFront instead.
 
 The Pages function and Google login require those environment values to be configured before production traffic is sent.
 
-## Automatic deployment (GitHub Actions + Azure Container Apps)
+## Manual deployment (GitHub Actions + Azure Container Apps)
 
-The Azure deployment workflow requires GitHub Actions variables and secrets.
+The Azure Container Apps workflow is manual-only; the production split uses Azure Cosmos DB without deploying duplicate app containers. If running the Azure workflow manually, it requires GitHub Actions variables and secrets.
 
 Repository variables:
 - `AZURE_CLIENT_ID`: client ID of the Terraform-created `pureharvest-github-deployer` identity
@@ -95,9 +95,9 @@ The authentication rate limit uses an in-process store; configure a shared store
 
 The values can be configured at GitHub Repository settings > Secrets and variables > Actions. Terraform outputs the Azure identity, tenant, subscription, registry, resource group, and Container App names.
 
-## Cost-optimized multi-cloud deployment
+## Optional cost-optimized GCP deployment
 
-The lowest-cost demo split uses:
+The manual GCP workflow can deploy a separate demo split using:
 - Google Cloud Run for the API and web container, with scale-to-zero billing
 - MongoDB Atlas Free for the database
 - Google Artifact Registry for container images
@@ -113,9 +113,9 @@ Terraform infrastructure is in `infra/gcp`. GitHub Actions variables required by
 
 Create the `pureharvest-mongo-uri` and `pureharvest-jwt-secret` Google Secret Manager secrets before deploying, or use the Terraform variables in `infra/gcp` to create them.
 
-## AWS + GCP hybrid delivery
+## Optional AWS + GCP hybrid delivery
 
-For low-cost global delivery with high throughput, AWS S3 and CloudFront serve the frontend, while GCP Cloud Run runs the API and MongoDB Atlas stores the data.
+For a separate hybrid deployment, AWS S3 and CloudFront serve the frontend, while GCP Cloud Run runs the API and MongoDB Atlas stores the data.
 
 AWS Terraform:
 - `infra/aws-hybrid`
@@ -131,12 +131,12 @@ CloudFront serves static assets from S3 and forwards `/api/*` requests to the GC
 
 ## Three-cloud deployment
 
-The lowest-complexity three-cloud architecture uses each provider for its strongest fit:
-- AWS S3 + CloudFront serves the React frontend and routes `/api/*` traffic.
+The production workflow deploys one split application across the providers:
+- AWS S3 + CloudFront serves the React frontend and routes `/api/*` traffic to Cloud Run.
 - GCP Cloud Run runs the Node.js API with scale-to-zero billing.
 - Azure Cosmos DB with MongoDB API stores application data through the existing Mongoose connection.
 
-The GCP API receives the Azure connection string as `MONGO_URI` from Google Secret Manager. The AWS and GCP deployment workflow is `.github/workflows/tricloud-ci-cd.yml`.
+Only `.github/workflows/tricloud-ci-cd.yml` deploys automatically on `main`. Other provider-specific deployment workflows are manual-only to avoid duplicate app stacks. The GCP API receives the Azure connection string as `MONGO_URI` from Google Secret Manager, and the workflow configures its CORS origin from CloudFront.
 
 Required GitHub Actions variables:
 - `AWS_DEPLOY_ROLE_ARN`
@@ -146,15 +146,16 @@ Required GitHub Actions variables:
 - `GCP_REGION`
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`
 - `GCP_SERVICE_ACCOUNT`
+- `GOOGLE_CLIENT_ID`
 
 Required GitHub Actions secret:
 - `AZURE_MONGO_URI`
 
-The Azure Cosmos DB account is provisioned by `infra/azure`. Copy `primary_mongodb_connection_string` from the account as `AZURE_MONGO_URI`.
+The Azure Cosmos DB account is provisioned by `infra/azure`. Copy `primary_mongodb_connection_string` from the account as `AZURE_MONGO_URI`. Optionally set `AWS_FRONTEND_ORIGIN` to the HTTPS CloudFront/custom-domain origin; if unset, the workflow discovers the CloudFront default domain. Add the resulting frontend origin to the Google OAuth client's authorized JavaScript origins.
 
-## Automatic deployment (GitHub Actions + AWS EKS)
+## Manual deployment (GitHub Actions + AWS EKS)
 
-Pull requests build the frontend and check backend JavaScript. After those checks pass, a push to `main` builds both container images, pushes them to private Amazon ECR repositories, and deploys them to EKS. GitHub Actions assumes a narrowly scoped AWS role using OIDC; no long-lived AWS access key, Docker Hub credential, or public Jenkins endpoint is needed. MongoDB runs as a private in-cluster StatefulSet with an 8 GiB persistent EBS volume and generated credentials; the app receives a separate read/write database user. The web app is exposed on NodePort `30080`, and its Nginx container proxies `/api` requests to the internal API service.
+Pull requests build the frontend and check backend JavaScript. The AWS EKS deployment is manual-only and is separate from the production three-cloud split. When explicitly run, it builds both container images, pushes them to private Amazon ECR repositories, and deploys them to EKS. GitHub Actions assumes a narrowly scoped AWS role using OIDC; no long-lived AWS access key, Docker Hub credential, or public Jenkins endpoint is needed. MongoDB runs as a private in-cluster StatefulSet with an 8 GiB persistent EBS volume and generated credentials; the app receives a separate read/write database user. The web app is exposed on NodePort `30080`, and its Nginx container proxies `/api` requests to the internal API service.
 
 ### AWS infrastructure setup
 
