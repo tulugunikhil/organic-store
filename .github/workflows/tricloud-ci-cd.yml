@@ -169,4 +169,5 @@ jobs:
       - name: Show frontend URL
         env:
           FRONTEND_ORIGIN: ${{ steps.frontend-origin.outputs.origin }}
-        run: echo "Frontend URL: $FRONTEND_ORIGIN"
+        run: |
+          echo "Frontend URL: $FRONTEND_ORIGIN"

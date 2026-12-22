@@ -1,6 +1,8 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
+import AmbientScene from "../components/AmbientScene";
+import PageMotion from "../components/PageMotion";
 
 export default function AuthPage() {
   const { login } = useContext(AuthContext);
@@ -12,8 +14,25 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const googleButtonRef = useRef(null);
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const passwordStrength = [
+    form.password.length >= 8,
+    /[A-Z]/.test(form.password) && /[a-z]/.test(form.password),
+    /\d/.test(form.password),
+    /[^A-Za-z0-9]/.test(form.password),
+  ].filter(Boolean).length;
+  const registrationEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email);
+  const registrationPhoneValid = form.phone.replace(/\D/g, "").length >= 7;
+  const registrationProgress = Math.round(
+    [
+      registrationEmailValid,
+      registrationPhoneValid,
+      passwordStrength >= 2,
+      Boolean(form.confirmPassword) && form.confirmPassword === form.password,
+    ].filter(Boolean).length * 25,
+  );
 
   const handleGoogleCredential = async ({ credential }) => {
     setError("");
@@ -102,6 +121,14 @@ export default function AuthPage() {
         setError("Please fill in all fields.");
         return;
       }
+      if (!registrationEmailValid) {
+        setError("Enter a valid email address.");
+        return;
+      }
+      if (!registrationPhoneValid) {
+        setError("Enter a valid phone number.");
+        return;
+      }
       if (form.password.length < 8) {
         setError("Password must be at least 8 characters.");
         return;
@@ -180,10 +207,16 @@ export default function AuthPage() {
   };
 
   return (
+    <PageMotion>
     <main className="auth-shell">
       <div className="auth-scene">
         <aside className="auth-visual">
           <div className="auth-visual-glow" />
+          <AmbientScene
+            variant="auth"
+            className="auth-ambient-scene"
+            progress={mode === "register" ? registrationProgress : 0}
+          />
           <div className="auth-badge-row">
             <span className="auth-pill auth-pill-soft">Organic picks</span>
             <span className="auth-pill">Live now</span>
@@ -235,6 +268,22 @@ export default function AuthPage() {
             </button>
           </div>
 
+          {mode === "register" && (
+            <div
+              className="registration-progress"
+              role="progressbar"
+              aria-label="Registration progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={registrationProgress}
+            >
+              <span className="registration-progress-track">
+                <span style={{ width: `${registrationProgress}%` }} />
+              </span>
+              <small>{registrationProgress}% complete</small>
+            </div>
+          )}
+
           <div key={`copy-${mode}`} className="auth-copy-block auth-mode-enter">
             <h2>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
             <p>
@@ -272,19 +321,62 @@ export default function AuthPage() {
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="you@example.com or +91 98765 43210"
+                  aria-invalid={mode === "register" && Boolean(form.email) && !registrationEmailValid}
                 />
+                {mode === "register" && form.email && !registrationEmailValid && (
+                  <small className="auth-field-feedback">Enter a valid email address.</small>
+                )}
               </label>
 
               {mode === "register" && (
                 <label className="auth-field">
                   <span>Phone number</span>
-                  <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" />
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    placeholder="+91 98765 43210"
+                    aria-invalid={Boolean(form.phone) && !registrationPhoneValid}
+                  />
+                  {form.phone && !registrationPhoneValid && (
+                    <small className="auth-field-feedback">Enter at least 7 digits.</small>
+                  )}
                 </label>
               )}
 
               <label className="auth-field">
                 <span>Password</span>
-                <input type="password" minLength={mode === "register" ? 8 : undefined} maxLength={mode === "register" ? 128 : undefined} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" />
+                <span className="auth-password-control">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    minLength={mode === "register" ? 8 : undefined}
+                    maxLength={mode === "register" ? 128 : undefined}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    placeholder="Enter your password"
+                    aria-label="Password"
+                  />
+                  <button
+                    type="button"
+                    className="password-visibility-toggle"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </span>
+                {mode === "register" && (
+                  <span className="password-strength" aria-live="polite">
+                    <span className="password-strength-track">
+                      <span style={{ width: `${passwordStrength * 25}%` }} />
+                    </span>
+                    <small>
+                      {form.password
+                        ? ["Weak", "Fair", "Good", "Strong", "Excellent"][passwordStrength]
+                        : "Use 8+ characters, mixed case, a number, and a symbol."}
+                    </small>
+                  </span>
+                )}
               </label>
 
               {mode === "login" && (
@@ -296,7 +388,29 @@ export default function AuthPage() {
               {mode === "register" && (
                 <label className="auth-field">
                   <span>Confirm password</span>
-                  <input type="password" minLength={8} maxLength={128} value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Re-enter your password" />
+                  <span className="auth-password-control">
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      minLength={8}
+                      maxLength={128}
+                      value={form.confirmPassword}
+                      onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                      placeholder="Re-enter your password"
+                      aria-label="Confirm password"
+                      aria-invalid={Boolean(form.confirmPassword) && form.confirmPassword !== form.password}
+                    />
+                    <button
+                      type="button"
+                      className="password-visibility-toggle"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
+                  </span>
+                  {form.confirmPassword && form.confirmPassword !== form.password && (
+                    <small className="auth-field-feedback">Passwords do not match.</small>
+                  )}
                 </label>
               )}
 
@@ -345,5 +459,6 @@ export default function AuthPage() {
         </section>
       </div>
     </main>
+    </PageMotion>
   );
 }

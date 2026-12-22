@@ -63,14 +63,6 @@ const fallbackProducts = [
     image: "https://images.unsplash.com/photo-1604908556855-8d0f8b1c3d13?auto=format&fit=crop&w=800&q=80",
   },
   {
-    _id: "sample-1c",
-    name: "Quinoa",
-    description: "Protein-rich quinoa for wholesome bowls, salads, and everyday meals.",
-    price: 499,
-    category: "Rice",
-    image: "https://images.unsplash.com/photo-1516684731961-8d1cbf0d0b9f?auto=format&fit=crop&w=800&q=80",
-  },
-  {
     _id: "sample-1d",
     name: "HMT Rice",
     description: "A light, aromatic variety suited to everyday meals.",

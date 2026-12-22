@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import ProductCard from "../components/ProductCard";
+import AmbientScene from "../components/AmbientScene";
+import PageMotion from "../components/PageMotion";
+import { CartContext } from "../context/CartContext";
+import { getProductImage } from "../utils/productImage";
 
 const fallbackProducts = [
   {
@@ -27,14 +32,6 @@ const fallbackProducts = [
     price: 459,
     category: "Rice",
     image: "https://images.unsplash.com/photo-1604908556855-8d0f8b1c3d13?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    _id: "1c",
-    name: "Quinoa",
-    description: "Protein-rich quinoa for wholesome bowls, salads, and everyday meals.",
-    price: 499,
-    category: "Rice",
-    image: "https://images.unsplash.com/photo-1516684731961-8d1cbf0d0b9f?auto=format&fit=crop&w=800&q=80",
   },
   {
     _id: "1d",
@@ -383,8 +380,14 @@ const fallbackProducts = [
 ];
 
 export default function Storefront() {
+  const { addToCart } = useContext(CartContext);
   const [products, setProducts] = useState(fallbackProducts);
   const categories = ["Rice", "Fruit", "Pulses", "Oils", "Dairy", "Vegetables"];
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [search, setSearch] = useState("");
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [quickViewProduct, setQuickViewProduct] = useState(null);
+  const reduceMotion = useReducedMotion();
   const [timeLeft, setTimeLeft] = useState("03:20:45");
   const [activeDealIndex, setActiveDealIndex] = useState(0);
 
@@ -456,8 +459,24 @@ export default function Storefront() {
           setProducts(fallbackProducts);
         }
       })
-      .catch(() => setProducts(fallbackProducts));
+      .catch(() => setProducts(fallbackProducts))
+      .finally(() => setLoadingProducts(false));
   }, []);
+
+  const filteredProducts = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return products.filter((product) => {
+      const matchesCategory =
+        activeCategory === "All" ||
+        String(product.category || "").toLowerCase() === activeCategory.toLowerCase();
+      const matchesSearch =
+        !query ||
+        `${product.name || ""} ${product.category || ""} ${product.description || ""}`
+          .toLowerCase()
+          .includes(query);
+      return matchesCategory && matchesSearch;
+    });
+  }, [products, activeCategory, search]);
 
   useEffect(() => {
     const elements = document.querySelectorAll(".reveal-on-scroll:not(.is-visible)");
@@ -488,6 +507,7 @@ export default function Storefront() {
   }, [products.length]);
 
   return (
+    <PageMotion>
     <div className="storefront-shell">
       <Navbar />
       <main className="storefront-main">
@@ -516,6 +536,7 @@ export default function Storefront() {
               </Link>
             </div>
             <div className="hero-art" aria-hidden="true">
+              <AmbientScene variant="produce" className="storefront-ambient-scene" />
               <div className="hero-art-orbit" />
               <div className="hero-art-core">
                 <span>🥬</span>
@@ -588,14 +609,37 @@ export default function Storefront() {
         </div>
 
         <div className="category-rail reveal-on-scroll">
+          <motion.button
+            type="button"
+            layout
+            className={`badge-pill category-link${activeCategory === "All" ? " is-active" : ""}`}
+            onClick={() => setActiveCategory("All")}
+            aria-pressed={activeCategory === "All"}
+            whileHover={reduceMotion ? undefined : { y: -3 }}
+          >
+            All picks
+          </motion.button>
           {categories.map((category) => (
-            <Link
-              key={category}
-              to={`/category/${category.toLowerCase()}`}
-              className="badge-pill category-link"
-            >
-              {category}
-            </Link>
+            <span className="category-pill-group" key={category}>
+              <motion.button
+                type="button"
+                layout
+                className={`badge-pill category-link${activeCategory === category ? " is-active" : ""}`}
+                onClick={() => setActiveCategory(category)}
+                aria-pressed={activeCategory === category}
+                whileHover={reduceMotion ? undefined : { y: -3 }}
+              >
+                {category}
+              </motion.button>
+              <Link
+                to={`/category/${category.toLowerCase()}`}
+                className="category-route-link"
+                aria-label={`Open ${category} collection`}
+                title={`Open ${category} collection`}
+              >
+                ↗
+              </Link>
+            </span>
           ))}
         </div>
 
@@ -604,17 +648,121 @@ export default function Storefront() {
             <div className="section-header">
               <div>
                 <h3 className="section-title">Featured products</h3>
-                <span className="section-subtitle">Hand-picked for your weekly reset.</span>
+                <span className="section-subtitle">
+                  {filteredProducts.length} fresh pick{filteredProducts.length === 1 ? "" : "s"} for your weekly reset.
+                </span>
               </div>
               <span className="badge-pill">New this week</span>
             </div>
+            <label className="store-search">
+              <span className="sr-only">Search products</span>
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search fresh produce..."
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch("")} aria-label="Clear search">
+                  Clear
+                </button>
+              )}
+            </label>
             <div className="product-grid">
-              {products.map((product) => (
-                <ProductCard key={product._id || product.name} product={product} reveal />
-              ))}
+              {loadingProducts ? (
+                Array.from({ length: 8 }, (_, index) => (
+                  <div className="product-skeleton" key={`product-skeleton-${index}`} aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                ))
+              ) : (
+                <AnimatePresence mode="popLayout">
+                  {filteredProducts.map((product) => (
+                    <motion.div
+                      key={product._id || product.name}
+                      layout
+                      initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={reduceMotion ? undefined : { opacity: 0, scale: 0.96 }}
+                      transition={{ duration: reduceMotion ? 0 : 0.24 }}
+                    >
+                      <ProductCard product={product} reveal onQuickView={setQuickViewProduct} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              )}
+              {!loadingProducts && filteredProducts.length === 0 && (
+                <div className="cart-empty search-empty">No products match that search. Try another name or category.</div>
+              )}
             </div>
           </div>
         </div>
+
+        <AnimatePresence>
+          {quickViewProduct && (
+            <motion.div
+              className="quick-view-backdrop"
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setQuickViewProduct(null);
+              }}
+            >
+              <motion.aside
+                className="quick-view-drawer"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="quick-view-title"
+                initial={reduceMotion ? false : { x: 36, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={reduceMotion ? undefined : { x: 36, opacity: 0 }}
+                transition={{ type: "spring", stiffness: 280, damping: 28 }}
+              >
+                <button
+                  type="button"
+                  className="quick-view-close"
+                  onClick={() => setQuickViewProduct(null)}
+                  aria-label="Close quick view"
+                >
+                  ×
+                </button>
+                <img
+                  src={getProductImage(quickViewProduct)}
+                  alt={quickViewProduct.name}
+                  onError={(event) => {
+                    event.currentTarget.src = "/images/products/carrots.jpg";
+                  }}
+                />
+                <span className="category-badge">{quickViewProduct.category || "Harvest"}</span>
+                <h2 id="quick-view-title">{quickViewProduct.name}</h2>
+                <p>{quickViewProduct.description}</p>
+                <div className="quick-view-footer">
+                  <strong>
+                    {new Intl.NumberFormat("en-IN", {
+                      style: "currency",
+                      currency: "INR",
+                      maximumFractionDigits: 0,
+                    }).format(Number(quickViewProduct.price))}
+                  </strong>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => {
+                      addToCart(quickViewProduct);
+                      setQuickViewProduct(null);
+                    }}
+                  >
+                    Add to cart
+                  </button>
+                </div>
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <footer
           className="storefront-footer reveal-on-scroll"
@@ -833,5 +981,6 @@ export default function Storefront() {
         </footer>
       </main>
     </div>
+    </PageMotion>
   );
 }

@@ -1,11 +1,13 @@
 import { useContext } from "react";
 import { Link } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import { AuthContext } from "../context/AuthContext";
 import { CartContext } from "../context/CartContext";
 
 export default function Navbar() {
   const { user, logout } = useContext(AuthContext);
   const { cart } = useContext(CartContext);
+  const reduceMotion = useReducedMotion();
 
   return (
     <nav className="topbar">
@@ -19,7 +21,16 @@ export default function Navbar() {
         </div>
         <div className="topbar-actions">
           <Link to="/checkout" className="badge-pill" style={{ textDecoration: "none" }}>
-            Cart ({cart.length})
+            Cart{" "}
+            <motion.span
+              key={cart.length}
+              className="cart-count"
+              initial={reduceMotion ? false : { scale: 0.65, y: -3 }}
+              animate={{ scale: 1, y: 0 }}
+              transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 18 }}
+            >
+              {cart.length}
+            </motion.span>
           </Link>
           {user ? (
             <>

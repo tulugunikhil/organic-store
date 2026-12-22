@@ -71,3 +71,51 @@ test("registration shows API errors instead of failing silently", async ({ page 
 
   await expect(page.locator(".auth-alert")).toHaveText("User already exists.");
 });
+
+test("storefront search and quick view add products to the cart", async ({ page }) => {
+  await page.route("**/api/products", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          _id: "storefront-test-rice",
+          name: "Royal Basmati Rice",
+          description: "Aromatic rice for everyday meals.",
+          category: "Rice",
+          price: 599,
+        },
+      ]),
+    })
+  );
+  const productsResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/api/products")
+  );
+  await page.goto("/");
+  await productsResponse;
+  await expect(page.locator(".product-skeleton")).toHaveCount(0);
+  const riceCategory = page.getByRole("button", { name: "Rice", exact: true });
+  await riceCategory.evaluate((button) => button.click());
+  await expect(riceCategory).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Royal Basmati Rice" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fresh Bananas" })).toHaveCount(0);
+
+  await page.getByRole("searchbox", { name: "Search products" }).fill("basmati");
+  await page.getByRole("button", { name: "Quick view Royal Basmati Rice" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Add to cart" }).click();
+  await expect(page.locator(".cart-count")).toHaveText("1");
+});
+
+test("registration displays live password strength and visibility controls", async ({ page }) => {
+  await page.goto("/auth");
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  const password = page.getByRole("textbox", { name: "Password", exact: true });
+
+  await expect(page.getByRole("progressbar", { name: "Registration progress" })).toHaveAttribute("aria-valuenow", "0");
+  await password.fill("short");
+  await expect(page.locator(".password-strength")).toContainText("Weak");
+  await password.fill("GoodPass1!");
+  await expect(page.locator(".password-strength")).toContainText("Excellent");
+  await page.getByRole("button", { name: "Show password" }).first().click();
+  await expect(password).toHaveAttribute("type", "text");
+});
