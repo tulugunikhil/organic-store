@@ -1,10 +1,12 @@
 import { useContext, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { CartContext } from "../context/CartContext";
 import { getProductImage } from "../utils/productImage";
 
-export default function ProductCard({ product, reveal = false }) {
+export default function ProductCard({ product, reveal = false, onQuickView }) {
   const { addToCart } = useContext(CartContext);
   const [feedback, setFeedback] = useState("");
+  const reduceMotion = useReducedMotion();
 
   const handleAddToCart = () => {
     addToCart(product);
@@ -13,9 +15,24 @@ export default function ProductCard({ product, reveal = false }) {
   };
 
   return (
-    <article className={reveal ? "product-card reveal-on-scroll" : "product-card"}>
+    <motion.article
+      className={reveal ? "product-card reveal-on-scroll" : "product-card"}
+      whileHover={reduceMotion ? undefined : { y: -7, rotateX: 2, rotateY: -2 }}
+      transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 22 }}
+      style={{ transformPerspective: 900 }}
+    >
       {feedback && <div className="cart-toast">{feedback}</div>}
       <span className="category-badge">{product.category || "Harvest"}</span>
+      {onQuickView && (
+        <button
+          type="button"
+          className="quick-view-trigger"
+          onClick={() => onQuickView(product)}
+          aria-label={`Quick view ${product.name}`}
+        >
+          Quick view
+        </button>
+      )}
       <div className="product-image-wrap">
         <img
           className="product-card-image"
@@ -38,6 +55,6 @@ export default function ProductCard({ product, reveal = false }) {
           Add to cart
         </button>
       </div>
-    </article>
+    </motion.article>
   );
 }

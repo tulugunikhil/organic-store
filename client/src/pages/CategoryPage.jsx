@@ -37,14 +37,6 @@ const categorySeeds = [
     image: "https://images.unsplash.com/photo-1471193945509-9ad0617afabf?auto=format&fit=crop&w=800&q=80",
   },
   {
-    _id: "rice-5",
-    name: "Quinoa",
-    description: "Protein-rich quinoa for wholesome bowls, salads, and everyday meals.",
-    price: 499,
-    category: "Rice",
-    image: "https://images.unsplash.com/photo-1516684731961-8d1cbf0d0b9f?auto=format&fit=crop&w=800&q=80",
-  },
-  {
     _id: "rice-6",
     name: "HMT Rice",
     description: "A light, aromatic variety suited to everyday meals.",

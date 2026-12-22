@@ -35,7 +35,6 @@ const realRiceImages = {
   "Royal Basmati Rice": "/images/products/royal-basmati-rice.jpg",
   "Sona Masoori Rice": "/images/products/sona-masoori-rice.jpg",
   "Brown Rice": "/images/products/brown-rice.jpg",
-  Quinoa: "/images/products/quinoa.jpg",
   "HMT Rice": "/images/products/hmt-rice.jpg",
   "Samba Masuri Rice": "/images/products/samba-masuri-rice.jpg",
   "Samba Masoori Rice": "/images/products/samba-masuri-rice.jpg",
