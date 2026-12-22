@@ -1,395 +1,532 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { CartContext } from "../context/CartContext";
+import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AuthContext } from "../context/AuthContext";
+import { CartContext } from "../context/CartContext";
+import AddressManager from "../components/checkout/AddressManager";
+import CheckoutStepper from "../components/checkout/CheckoutStepper";
+import CheckoutSummary from "../components/checkout/CheckoutSummary";
+import OrderConfirmation from "../components/checkout/OrderConfirmation";
+import PaymentMethodSelector from "../components/checkout/PaymentMethodSelector";
+import {
+  emptyAddress,
+  formatAddress,
+  getApiMessage,
+  getCartItemId,
+  toCheckoutItems,
+} from "../utils/checkout";
+import { openRazorpayCheckout } from "../utils/razorpayCheckout";
+
+const demoPaymentsAvailable = import.meta.env.DEV
+  && import.meta.env.VITE_PAYMENT_DEMO_ENABLED !== "false";
 
 export default function Checkout() {
-  const { cart, removeFromCart } = useContext(CartContext);
+  const { cart, removeFromCart, updateQuantity, clearCart } = useContext(CartContext);
   const { user } = useContext(AuthContext);
-  const [form, setForm] = useState({
-    name: "",
-    address: "",
-    pincode: "",
-    location: null,
-    card: "",
-    upi: "",
-    paymentMethod: "Card",
-  });
-  const [submitted, setSubmitted] = useState(false);
-  const [orderId, setOrderId] = useState("");
-  const [currentOrder, setCurrentOrder] = useState(null);
-  const [secondsRemaining, setSecondsRemaining] = useState(0);
-  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
+  const [step, setStep] = useState(0);
+  const [addresses, setAddresses] = useState([]);
+  const [addressesLoading, setAddressesLoading] = useState(false);
+  const [deliveryAddress, setDeliveryAddress] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState("Card");
+  const [paymentDetails, setPaymentDetails] = useState({});
+  const [demoEnabled, setDemoEnabled] = useState(demoPaymentsAvailable);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState("");
+  const [quote, setQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+  const [order, setOrder] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const [submitting, setSubmitting] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [locating, setLocating] = useState(false);
-  const [locationMessage, setLocationMessage] = useState("");
+
+  const cartItems = useMemo(() => toCheckoutItems(cart), [cart]);
+  const pincode = deliveryAddress?.pincode || "";
+  const orderIsWaiting = order && ["Queued", "Awaiting payment"].includes(order.status);
 
   useEffect(() => {
-    if (!orderId || !user?.token || !["Queued", "Awaiting payment"].includes(currentOrder?.status)) return undefined;
+    if (!user?.token) {
+      setAddresses([]);
+      setDeliveryAddress(null);
+      setAddressesLoading(false);
+      return undefined;
+    }
 
+    const controller = new AbortController();
+    setAddressesLoading(true);
+    fetch("/api/users/addresses", {
+      headers: { Authorization: `Bearer ${user.token}` },
+      signal: controller.signal,
+    })
+      .then((response) => getApiMessage(response, "Could not load saved addresses."))
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error("Saved address response was invalid.");
+        setAddresses(data);
+        const preferred = data.find((address) => address.isDefault) || data[0];
+        if (preferred) setDeliveryAddress((current) => current || preferred);
+      })
+      .catch((loadError) => {
+        if (loadError.name !== "AbortError") setError(loadError.message || "Could not load saved addresses.");
+      })
+      .finally(() => setAddressesLoading(false));
+    return () => controller.abort();
+  }, [user?.token]);
+
+  useEffect(() => {
+    if (!user?.token || cartItems.length === 0 || !/^\d{6}$/.test(pincode)) {
+      setQuote(null);
+      setQuoteLoading(false);
+      setQuoteError("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setQuoteLoading(true);
+      setQuoteError("");
+      try {
+        const response = await fetch("/api/orders/quote", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${user.token}`,
+          },
+          body: JSON.stringify({
+            items: cartItems,
+            pincode,
+            paymentMethod,
+            couponCode: appliedCoupon,
+          }),
+          signal: controller.signal,
+        });
+        const data = await getApiMessage(response, "Could not calculate the order total.");
+        setQuote(data);
+      } catch (quoteFetchError) {
+        if (quoteFetchError.name !== "AbortError") {
+          setQuote(null);
+          setQuoteError(quoteFetchError.message || "Could not calculate the order total.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setQuoteLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [user?.token, cartItems, pincode, paymentMethod, appliedCoupon]);
+
+  useEffect(() => {
+    if (!user?.token || !order?.id || !["Queued", "Awaiting payment"].includes(order.status)) return undefined;
     let active = true;
     const refreshOrder = async () => {
       try {
-        const response = await fetch(`/api/orders/${orderId}`, {
+        const response = await fetch(`/api/orders/${order.id}`, {
           headers: { Authorization: `Bearer ${user.token}` },
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || "Could not refresh order status.");
-        if (active) setCurrentOrder(data);
+        const data = await getApiMessage(response, "Could not refresh order status.");
+        if (!active) return;
+        if (data.status === "Placed") {
+          setOrder(data);
+          clearCart();
+          setStep(3);
+        } else {
+          setOrder(data);
+        }
       } catch (refreshError) {
         if (active) setError(refreshError.message || "Could not refresh order status.");
       }
     };
-
-    const timer = window.setInterval(refreshOrder, 2000);
+    const timer = window.setInterval(refreshOrder, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [orderId, user?.token, currentOrder?.status]);
+  }, [order?.id, order?.status, user?.token, clearCart]);
 
   useEffect(() => {
-    if (!currentOrder?.paymentExpiresAt) {
-      setSecondsRemaining(0);
-      return undefined;
-    }
-
-    const updateTimeRemaining = () => {
-      setSecondsRemaining(Math.max(0, Math.ceil((new Date(currentOrder.paymentExpiresAt).getTime() - Date.now()) / 1000)));
-    };
-    updateTimeRemaining();
-    const timer = window.setInterval(updateTimeRemaining, 1000);
+    if (!order?.paymentExpiresAt || order.status !== "Awaiting payment") return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [currentOrder?.paymentExpiresAt]);
+  }, [order?.paymentExpiresAt, order?.status]);
 
-  const handleUseLocation = () => {
-    if (!navigator.geolocation) {
-      setLocationMessage("Location is unavailable in this browser. Enter your address and PIN code manually.");
-      return;
-    }
-
-    setLocating(true);
-    setLocationMessage("Finding your location...");
-    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      const location = { latitude: coords.latitude, longitude: coords.longitude };
-      setForm((current) => ({ ...current, location }));
-
-      try {
-        const query = new URLSearchParams({
-          format: "jsonv2",
-          lat: String(coords.latitude),
-          lon: String(coords.longitude),
-          addressdetails: "1",
-          zoom: "18",
-        });
-        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${query}`);
-        if (!response.ok) throw new Error("Address lookup failed");
-
-        const result = await response.json();
-        const parts = result.address || {};
-        const street = [parts.house_number, parts.road].filter(Boolean).join(" ");
-        const locality = parts.neighbourhood || parts.suburb || parts.village || parts.town || parts.city_district;
-        const city = parts.city || parts.town || parts.city_district || parts.county;
-        const address = [...new Set([street, locality, city, parts.state].filter(Boolean))].join(", ");
-        const pincode = String(parts.postcode || "").replace(/\D/g, "").slice(0, 6);
-
-        setForm((current) => ({
-          ...current,
-          address: address || result.display_name || current.address,
-          pincode: pincode || current.pincode,
-        }));
-        setLocationMessage(pincode ? "Address and PIN code found. Check the details before ordering." : "Address found. Enter your six-digit PIN code to continue.");
-      } catch {
-        setLocationMessage("Location captured, but the address lookup failed. Enter your address and PIN code manually.");
-      } finally {
-        setLocating(false);
-      }
-    }, (geoError) => {
-      setLocationMessage(geoError.code === geoError.PERMISSION_DENIED
-        ? "Location permission was denied. Enter your address and PIN code manually."
-        : "Could not find your location. Enter your address and PIN code manually.");
-      setLocating(false);
-    }, { enableHighAccuracy: true, timeout: 15000 });
+  const saveAddress = async (address, addressId) => {
+    const response = await fetch(addressId
+      ? `/api/users/addresses/${addressId}`
+      : "/api/users/addresses", {
+      method: addressId ? "PUT" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify(address),
+    });
+    const savedAddress = await getApiMessage(response, "Could not save this address.");
+    setAddresses((current) => addressId
+      ? current.map((item) => item._id === addressId ? savedAddress : item)
+      : [...current, savedAddress]);
+    return savedAddress;
   };
 
-  const subtotal = useMemo(() => {
-    return cart.reduce((total, item) => total + Number(item.price || 0), 0);
-  }, [cart]);
-
-  const deliveryFee = cart.length > 0 ? 399 : 0;
-  const total = subtotal + deliveryFee;
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const deleteAddress = async (addressId) => {
+    if (!window.confirm("Delete this saved delivery address?")) return;
     setError("");
-    if (!user?.token) {
-      setError(user ? "Your sign-in session needs refreshing. Please sign in again before placing your order." : "Please log in before placing an order.");
-      return;
-    }
-
     try {
-      setLoading(true);
-      const digits = form.card.replace(/\D/g, "");
-      const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${user.token}` },
-        body: JSON.stringify({
-          account: { name: user.name || form.name, email: user.email, phone: user.phone || "" },
-          items: cart,
-          delivery: { name: form.name, address: form.address, pincode: form.pincode, location: form.location },
-          payment: { method: form.paymentMethod, cardLast4: digits.slice(-4), upiId: form.paymentMethod === "UPI" ? form.upi : "" },
-          subtotal,
-          deliveryFee,
-          total,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Could not place order");
-      setOrderId(data.id);
-      setCurrentOrder(data);
-      setSubmitted(true);
-    } catch (err) {
-      setError(err.message || "Could not place order");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirmPayment = async () => {
-    if (!user?.token || !orderId) return;
-
-    try {
-      setConfirmingPayment(true);
-      setError("");
-      const response = await fetch(`/api/orders/${orderId}/pay`, {
-        method: "POST",
+      const response = await fetch(`/api/users/addresses/${addressId}`, {
+        method: "DELETE",
         headers: { Authorization: `Bearer ${user.token}` },
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Could not confirm payment.");
-      setCurrentOrder(data);
-    } catch (paymentError) {
-      setError(paymentError.message || "Could not confirm payment.");
-    } finally {
-      setConfirmingPayment(false);
+      await getApiMessage(response, "Could not delete this address.");
+      const remaining = addresses.filter((address) => address._id !== addressId);
+      setAddresses(remaining);
+      if (deliveryAddress?._id === addressId) {
+        setDeliveryAddress(remaining.find((address) => address.isDefault) || remaining[0] || null);
+      }
+    } catch (deleteError) {
+      setError(deleteError.message || "Could not delete this address.");
     }
   };
 
+  const setDefaultAddress = async (addressId) => {
+    setError("");
+    try {
+      const response = await fetch(`/api/users/addresses/${addressId}/default`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      const preferred = await getApiMessage(response, "Could not set the default address.");
+      setAddresses((current) => current.map((address) => ({
+        ...address,
+        isDefault: address._id === preferred._id,
+      })));
+    } catch (defaultError) {
+      setError(defaultError.message || "Could not set the default address.");
+    }
+  };
+
+  const finishOrder = (placedOrder) => {
+    setOrder(placedOrder);
+    clearCart();
+    setError("");
+    setStep(3);
+  };
+
+  const startPayment = async (pendingOrder) => {
+    if (!user?.token || pendingOrder?.status !== "Awaiting payment") return;
+    setPaying(true);
+    setError("");
+    try {
+      if (demoEnabled) {
+        const response = await fetch("/api/payment/demo-confirm", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${user.token}`,
+          },
+          body: JSON.stringify({ orderId: pendingOrder.id }),
+        });
+        const placedOrder = await getApiMessage(response, "Demo payment could not be completed.");
+        finishOrder(placedOrder);
+        return;
+      }
+
+      await openRazorpayCheckout({
+        orderId: pendingOrder.id,
+        token: user.token,
+        prefill: {
+          name: deliveryAddress?.name || user.name || "",
+          email: user.email || "",
+          contact: deliveryAddress?.phone || user.phone || "",
+          ...(paymentMethod === "UPI" && paymentDetails.upiId ? { vpa: paymentDetails.upiId } : {}),
+        },
+        onVerified: finishOrder,
+        onError: setError,
+        onFinish: () => setPaying(false),
+      });
+    } catch (paymentError) {
+      setError(paymentError.message || "Could not start payment.");
+      setPaying(false);
+    }
+  };
+
+  const placeOrder = async () => {
+    setError("");
+    if (!user?.token) {
+      setError("Sign in to place your order.");
+      return;
+    }
+    if (!deliveryAddress) {
+      setError("Add or choose a delivery address first.");
+      setStep(1);
+      return;
+    }
+    if (!quote || quoteLoading || !quote.isServiceable) {
+      setError(quoteError || "Check that delivery is available for this PIN code.");
+      return;
+    }
+    if (paymentMethod === "Cash on Delivery" && !quote.codEligible) {
+      setError("Cash on Delivery is not available for this PIN code or order total.");
+      return;
+    }
+    if (paymentMethod === "UPI" && paymentDetails.upiId
+      && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(paymentDetails.upiId.trim())) {
+      setError("Enter a valid UPI ID or clear it to choose UPI in the payment gateway.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const address = {
+        ...deliveryAddress,
+        address: formatAddress(deliveryAddress),
+      };
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({
+          account: { name: user.name, email: user.email, phone: user.phone },
+          items: cartItems,
+          delivery: address,
+          paymentMethod,
+          couponCode: appliedCoupon,
+        }),
+      });
+      const createdOrder = await getApiMessage(response, "Could not place your order.");
+      setOrder(createdOrder);
+
+      if (createdOrder.status === "Placed") {
+        finishOrder(createdOrder);
+      } else if (createdOrder.status === "Awaiting payment") {
+        await startPayment(createdOrder);
+      }
+    } catch (orderError) {
+      setError(orderError.message || "Could not place your order.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const applyCoupon = (event) => {
+    event.preventDefault();
+    if (!couponInput.trim()) {
+      setQuoteError("Enter a coupon code first.");
+      return;
+    }
+    setAppliedCoupon(couponInput.trim().toUpperCase());
+    setQuoteError("");
+  };
+
+  const clearCoupon = () => {
+    setAppliedCoupon("");
+    setCouponInput("");
+    setQuoteError("");
+  };
+
+  const nextStep = () => {
+    setError("");
+    if (step === 0) {
+      if (!cart.length) return setError("Add at least one product before continuing.");
+      setStep(1);
+    } else if (step === 1) {
+      if (!user?.token) return setError("Sign in to use saved delivery addresses and place an order.");
+      if (!deliveryAddress) return setError("Choose or add a delivery address.");
+      setStep(2);
+    }
+  };
+
+  const changeCartQuantity = (id, quantity) => {
+    if (quantity <= 0) removeFromCart(id);
+    else updateQuantity(id, quantity);
+  };
+
+  const estimatedSeconds = order?.paymentExpiresAt
+    ? Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - now) / 1000))
+    : 0;
+
   return (
-    <div className="storefront-shell">
-      <nav className="topbar">
+    <div className="storefront-shell checkout-shell">
+      <nav className="topbar checkout-topbar">
         <div className="topbar-inner">
-          <div className="brand-block">
-            <span className="brand-mark">🌿</span>
+          <Link to="/" className="brand-block checkout-brand">
+            <span className="brand-mark" aria-hidden="true">🌿</span>
             <div>
-              <p style={{ margin: 0, fontSize: "0.78rem", fontWeight: 800, letterSpacing: "0.2em", color: "#2e7d32", textTransform: "uppercase" }}>PureHarvest</p>
-              <h1>Checkout</h1>
+              <p className="checkout-brand-kicker">PureHarvest</p>
+              <h1>Secure checkout</h1>
             </div>
-          </div>
-          <Link to="/" className="secondary-btn" style={{ textDecoration: "none" }}>
-            Back to shop
           </Link>
+          <Link to="/" className="secondary-btn checkout-back-link">← Continue shopping</Link>
         </div>
       </nav>
 
-      <main className="storefront-main">
-        <div className="content-grid" style={{ gridTemplateColumns: "1.1fr 0.9fr" }}>
-          <section className="cart-card" style={{ padding: "24px" }}>
-            <h2 className="section-title">Delivery details</h2>
-            <p className="section-subtitle">We’ll bring your organic order to your doorstep.</p>
-
-            {error && <div style={{ marginTop: "14px", background: "#fde8e8", color: "#b91c1c", borderRadius: "12px", padding: "10px 12px" }}>{error}</div>}
-
-            <form onSubmit={handleSubmit} style={{ marginTop: "18px" }}>
-              <label style={{ display: "block", marginBottom: "10px" }}>
-                <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>Name</span>
-                <input
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
-                />
-              </label>
-
-              <label style={{ display: "block", marginBottom: "10px" }}>
-                <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>Address</span>
-                <input
-                  required
-                  value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
-                />
-              </label>
-
-              <button type="button" className="secondary-btn" onClick={handleUseLocation} disabled={locating} style={{ marginBottom: "8px" }}>
-                {locating ? "Finding location..." : "Use my location"}
-              </button>
-              {locationMessage && <p role="status" style={{ margin: "0 0 12px", color: "#516159", fontSize: "0.86rem" }}>{locationMessage}</p>}
-              <label style={{ display: "block", marginBottom: "14px" }}>
-                <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>PIN code</span>
-                <input
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="postal-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  value={form.pincode}
-                  onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, "") })}
-                  placeholder="6-digit PIN code"
-                  style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
-                />
-              </label>
-              <p style={{ margin: "-6px 0 14px", color: "#5f6b61", fontSize: "0.78rem" }}>
-                Your coordinates are shared with <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> only when you request location lookup.
-              </p>
-
-              <div style={{ marginBottom: "14px" }}>
-                <span style={{ display: "block", marginBottom: "8px", fontWeight: 700 }}>Payment method</span>
-                <p style={{ margin: "0 0 8px", color: "#5f6b61", fontSize: "0.82rem" }}>
-                  Online payment confirmation is simulated for this demo; no card or UPI payment is processed.
-                </p>
-                <div style={{ display: "grid", gap: "8px" }}>
-                  {[
-                    "Card",
-                    "UPI",
-                    "Cash on Delivery",
-                  ].map((method) => (
-                    <label key={method} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px 10px", border: "1px solid #e7ddc7", borderRadius: "10px", background: form.paymentMethod === method ? "#edf8eb" : "#fffaf1" }}>
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        checked={form.paymentMethod === method}
-                        onChange={() => setForm({ ...form, paymentMethod: method })}
-                      />
-                      <span>{method}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {form.paymentMethod === "Card" && (
-                <label style={{ display: "block", marginBottom: "10px" }}>
-                  <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>Card number</span>
-                  <input
-                    required
-                    value={form.card}
-                    onChange={(e) => setForm({ ...form, card: e.target.value })}
-                    placeholder="XXXX XXXX XXXX 1234"
-                    style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
-                  />
-                </label>
-              )}
-
-              {form.paymentMethod === "UPI" && (
-                <label style={{ display: "block", marginBottom: "10px" }}>
-                  <span style={{ display: "block", marginBottom: "6px", fontWeight: 700 }}>UPI ID</span>
-                  <input
-                    required
-                    value={form.upi}
-                    onChange={(e) => setForm({ ...form, upi: e.target.value })}
-                    placeholder="yourname@upi"
-                    style={{ width: "100%", padding: "10px 12px", borderRadius: "12px", border: "1px solid #dcd3c5" }}
-                  />
-                </label>
-              )}
-
-              <button className="primary-btn" type="submit" disabled={loading || submitted} style={{ width: "100%", marginTop: "6px" }}>
-                {loading ? "Saving order..." : submitted ? "Order submitted" : "Place order"}
-              </button>
-            </form>
-
-            {submitted && (
-              <div role="status" style={{ marginTop: "16px", background: "#edf8eb", borderRadius: "14px", padding: "12px", color: "#246b35" }}>
-                <strong>Thanks, {form.name || "friend"}! Order {orderId}.</strong>
-                {currentOrder?.status === "Queued" && (
-                  <p style={{ margin: "8px 0 0" }}>You’re in the product queue. Your 2-minute payment window starts when stock is reserved.</p>
-                )}
-                {currentOrder?.status === "Awaiting payment" && (
-                  <div style={{ marginTop: "8px" }}>
-                    <p style={{ margin: "0 0 8px" }}>
-                      Stock is reserved. Complete payment within {Math.floor(secondsRemaining / 60)}:{String(secondsRemaining % 60).padStart(2, "0")} or this reservation will expire and pass to the next customer.
-                    </p>
-                    <button className="primary-btn" type="button" onClick={handleConfirmPayment} disabled={confirmingPayment || secondsRemaining === 0}>
-                      {confirmingPayment ? "Confirming..." : "Complete demo payment"}
-                    </button>
-                  </div>
-                )}
-                {currentOrder?.status === "Expired" && (
-                  <p style={{ margin: "8px 0 0" }}>The payment window expired and the reserved stock was offered to the next customer in the queue.</p>
-                )}
-                {currentOrder?.status === "Placed" && (
-                  <p style={{ margin: "8px 0 0" }}>
-                    {currentOrder.payment.status === "Paid" ? "Payment confirmed." : "Order placed. Payment is due on delivery."}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
-
-          <aside className="cart-card" style={{ padding: "24px" }}>
-            <h3 className="section-title">Order summary</h3>
-            <p className="section-subtitle">Review your basket before payment.</p>
-
-            {cart.length === 0 ? (
-              <div className="cart-empty" style={{ marginTop: "14px" }}>Your cart is empty.</div>
-            ) : (
-              <div style={{ marginTop: "14px" }}>
-                {cart.map((item) => (
-                  <div key={item._id || item.name} className="cart-item" style={{ flexDirection: "column", alignItems: "flex-start" }}>
-                    <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span className="cart-item-name">{item.name}</span>
-                      <button onClick={() => removeFromCart(item._id || item.name)} className="remove-btn">
-                        Remove
-                      </button>
-                    </div>
-                    <span className="cart-item-price">
-                      {new Intl.NumberFormat("en-IN", {
-                        style: "currency",
-                        currency: "INR",
-                        maximumFractionDigits: 0,
-                      }).format(Number(item.price))}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div style={{ marginTop: "18px", borderTop: "1px solid #eee2c8", paddingTop: "12px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                <span>Subtotal</span>
-                <strong>
-                  {new Intl.NumberFormat("en-IN", {
-                    style: "currency",
-                    currency: "INR",
-                    maximumFractionDigits: 0,
-                  }).format(subtotal)}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                <span>Delivery</span>
-                <strong>
-                  {new Intl.NumberFormat("en-IN", {
-                    style: "currency",
-                    currency: "INR",
-                    maximumFractionDigits: 0,
-                  }).format(deliveryFee)}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.05rem", fontWeight: 800 }}>
-                <span>Total</span>
-                <strong>
-                  {new Intl.NumberFormat("en-IN", {
-                    style: "currency",
-                    currency: "INR",
-                    maximumFractionDigits: 0,
-                  }).format(total)}
-                </strong>
-              </div>
-            </div>
-          </aside>
+      <main className="storefront-main checkout-main">
+        <div className="checkout-page-heading">
+          <div>
+            <span className="checkout-eyebrow">A LITTLE CLOSER TO FRESH</span>
+            <h1>Complete your order</h1>
+            <p>Thoughtful ingredients, on their way to you.</p>
+          </div>
+          {user?.email && <span className="checkout-signed-in">Signed in as <strong>{user.email}</strong></span>}
         </div>
+
+        <CheckoutStepper activeStep={step} />
+
+        {error && <div className="checkout-global-error" role="alert">{error}</div>}
+
+        {step === 3 && order ? (
+          <OrderConfirmation order={order} onContinueShopping={() => navigate("/")} />
+        ) : cart.length === 0 && !orderIsWaiting ? (
+          <section className="checkout-empty cart-card">
+            <span aria-hidden="true">🧺</span>
+            <h2>Your basket is taking a breather</h2>
+            <p>Add a few fresh favourites and come back when you’re ready.</p>
+            <Link to="/" className="primary-btn">Explore the harvest</Link>
+          </section>
+        ) : (
+          <div className="checkout-layout">
+            <div className="checkout-flow-column">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.section
+                  key={step}
+                  className="checkout-flow-card cart-card"
+                  initial={reduceMotion ? false : { opacity: 0, x: 16, y: 8 }}
+                  animate={{ opacity: 1, x: 0, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, x: -12, y: -4 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.24, ease: "easeOut" }}
+                >
+                  {step === 0 && (
+                    <div className="checkout-step-panel">
+                      <span className="checkout-eyebrow">STEP 1 · YOUR BASKET</span>
+                      <h2 className="checkout-section-title">Review your fresh picks</h2>
+                      <p className="checkout-step-description">Adjust quantities here, apply a coupon, then choose where to deliver.</p>
+                      <div className="checkout-cart-review">
+                        {cart.map((item) => (
+                          <div className="checkout-review-row" key={getCartItemId(item)}>
+                            <span className="checkout-review-check" aria-hidden="true">✓</span>
+                            <div><strong>{item.name}</strong><small>{item.category || "Fresh from our store"}</small></div>
+                            <strong>{item.quantity || 1} × ₹{Number(item.price || 0).toLocaleString("en-IN")}</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="checkout-step-actions">
+                        <Link to="/" className="checkout-text-button">＋ Add more products</Link>
+                        <button type="button" className="primary-btn" onClick={nextStep}>Continue to delivery <span aria-hidden="true">→</span></button>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 1 && (
+                    <div className="checkout-step-panel">
+                      {!user?.token ? (
+                        <div className="checkout-login-required">
+                          <span aria-hidden="true">🔐</span>
+                          <h2 className="checkout-section-title">Sign in to continue</h2>
+                          <p>Saved addresses and order tracking are linked to your account.</p>
+                          <Link to="/auth" className="primary-btn">Sign in / create account</Link>
+                        </div>
+                      ) : (
+                        <>
+                          <AddressManager
+                            token={user.token}
+                            addresses={addresses}
+                            selectedAddress={deliveryAddress}
+                            onSelectAddress={setDeliveryAddress}
+                            onSaveAddress={saveAddress}
+                            onDeleteAddress={deleteAddress}
+                            onSetDefault={setDefaultAddress}
+                            loading={addressesLoading}
+                          />
+                          <div className="checkout-step-actions">
+                            <button type="button" className="secondary-btn" onClick={() => setStep(0)}>← Back to cart</button>
+                            <button type="button" className="primary-btn" onClick={nextStep} disabled={!deliveryAddress}>Continue to payment <span aria-hidden="true">→</span></button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {step === 2 && (
+                    <div className="checkout-step-panel">
+                      {!user?.token ? (
+                        <div className="checkout-login-required">
+                          <h2 className="checkout-section-title">Sign in to pay securely</h2>
+                          <Link to="/auth" className="primary-btn">Sign in / create account</Link>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="checkout-delivery-chip">
+                            <span aria-hidden="true">⌖</span>
+                            <span><small>Delivering to</small><strong>{deliveryAddress?.name} · {deliveryAddress?.city}, {deliveryAddress?.pincode}</strong></span>
+                            <button type="button" onClick={() => setStep(1)}>Change</button>
+                          </div>
+                          <PaymentMethodSelector
+                            paymentMethod={paymentMethod}
+                            setPaymentMethod={(method) => {
+                              setPaymentMethod(method);
+                              setError("");
+                            }}
+                            paymentDetails={paymentDetails}
+                            setPaymentDetails={setPaymentDetails}
+                            demoEnabled={demoPaymentsAvailable ? demoEnabled : null}
+                            setDemoEnabled={setDemoEnabled}
+                            codEligible={Boolean(quote?.codEligible)}
+                          />
+                          {order && (
+                            <div className={`checkout-order-state is-${order.status.toLowerCase().replace(/\s+/g, "-")}`} role="status" aria-live="polite">
+                              <strong>{order.status === "Queued" ? "Reserving your fresh picks…" : order.status === "Awaiting payment" ? "Your items are reserved" : order.status}</strong>
+                              {order.status === "Queued" && <p>Your order is in the inventory queue. We’ll open payment as soon as stock is reserved.</p>}
+                              {order.status === "Awaiting payment" && (
+                                <>
+                                  <p>Complete payment within {Math.floor(estimatedSeconds / 60)}:{String(estimatedSeconds % 60).padStart(2, "0")}.</p>
+                                  <button type="button" className="primary-btn" onClick={() => startPayment(order)} disabled={paying || estimatedSeconds === 0}>
+                                    {paying ? "Opening secure checkout…" : demoEnabled ? "Complete sandbox payment" : "Pay securely"}
+                                  </button>
+                                </>
+                              )}
+                              {order.status === "Expired" && <p>This reservation expired. Your cart is unchanged; place a new order to try again.</p>}
+                            </div>
+                          )}
+                          <div className="checkout-step-actions">
+                            <button type="button" className="secondary-btn" onClick={() => setStep(1)}>← Back to address</button>
+                            {!order && (
+                              <button type="button" className="primary-btn" onClick={placeOrder} disabled={submitting || quoteLoading || !quote?.isServiceable}>
+                                {submitting ? "Preparing your order…" : paymentMethod === "Cash on Delivery" ? "Place cash-on-delivery order" : "Place order & continue to payment"}
+                              </button>
+                            )}
+                            {order?.status === "Expired" && (
+                              <button type="button" className="primary-btn" onClick={() => { setOrder(null); setError(""); }}>Try checkout again</button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </motion.section>
+              </AnimatePresence>
+            </div>
+
+            <CheckoutSummary
+              cart={cart}
+              quote={quote}
+              quoteLoading={quoteLoading}
+              quoteError={quoteError}
+              couponInput={couponInput}
+              setCouponInput={setCouponInput}
+              appliedCoupon={appliedCoupon}
+              onApplyCoupon={applyCoupon}
+              onClearCoupon={clearCoupon}
+              onChangeQuantity={changeCartQuantity}
+              canEditCart={step === 0}
+            />
+          </div>
+        )}
+
+        {step === 3 && <p className="checkout-aftercare">Questions about your order? Visit your <Link to="/user">profile and order history</Link>.</p>}
       </main>
     </div>
   );

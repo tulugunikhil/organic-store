@@ -38,6 +38,8 @@ export default function ProductCard({ product, reveal = false, onQuickView }) {
           className="product-card-image"
           src={getProductImage(product)}
           alt={product.name}
+          loading="lazy"
+          decoding="async"
         />
       </div>
       <h3 className="product-name">{product.name}</h3>

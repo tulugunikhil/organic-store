@@ -408,6 +408,8 @@ const fallbackProducts = [
   },
 ];
 
+exports.fallbackProducts = fallbackProducts;
+
 exports.getProducts = async (req, res) => {
   try {
     const purchaseCounts = await getPurchaseCounts();
@@ -441,11 +443,19 @@ exports.getMyProducts = async (req, res) => {
 
 exports.createProduct = async (req, res) => {
   try {
-    const { name, price, description, category, image, stock } = req.body;
+    const { name, price, mrp, gstRate, description, category, image, stock } = req.body;
     const numericPrice = Number(price);
     const numericStock = Number(stock ?? 0);
+    const numericMrp = mrp === undefined || mrp === "" ? null : Number(mrp);
+    const numericGstRate = gstRate === undefined || gstRate === "" ? null : Number(gstRate);
     if (!name?.trim() || !Number.isFinite(numericPrice) || numericPrice <= 0) {
       return res.status(400).json({ message: "A product name and a price greater than zero are required." });
+    }
+    if (numericMrp !== null && (!Number.isFinite(numericMrp) || numericMrp < numericPrice)) {
+      return res.status(400).json({ message: "List price must be greater than or equal to the selling price." });
+    }
+    if (numericGstRate !== null && (!Number.isFinite(numericGstRate) || numericGstRate < 0 || numericGstRate > 28)) {
+      return res.status(400).json({ message: "GST rate must be between 0 and 28 percent." });
     }
     if (!Number.isInteger(numericStock) || numericStock < 0) {
       return res.status(400).json({ message: "Stock must be a whole number greater than or equal to zero." });
@@ -454,6 +464,8 @@ exports.createProduct = async (req, res) => {
     const product = await Product.create({
       name: name.trim(),
       price: numericPrice,
+      mrp: numericMrp,
+      gstRate: numericGstRate,
       description: description || "",
       category: category || "general",
       image: image || "",
@@ -481,8 +493,16 @@ exports.createProductsBulk = async (req, res) => {
       const name = String(row.name || "").trim();
       const price = Number(row.price);
       const stock = Number(row.stock ?? 0);
+      const mrp = row.mrp === undefined || row.mrp === "" ? null : Number(row.mrp);
+      const gstRate = row.gstRate === undefined || row.gstRate === "" ? null : Number(row.gstRate);
       if (!name || !Number.isFinite(price) || price <= 0) {
         return res.status(400).json({ message: `Row ${index + 1}: name and a valid price are required.` });
+      }
+      if (mrp !== null && (!Number.isFinite(mrp) || mrp < price)) {
+        return res.status(400).json({ message: `Row ${index + 1}: list price must be at least the selling price.` });
+      }
+      if (gstRate !== null && (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 28)) {
+        return res.status(400).json({ message: `Row ${index + 1}: GST rate must be between 0 and 28 percent.` });
       }
       if (!Number.isInteger(stock) || stock < 0) {
         return res.status(400).json({ message: `Row ${index + 1}: quantity must be a whole number of zero or more.` });
@@ -490,6 +510,8 @@ exports.createProductsBulk = async (req, res) => {
       products.push({
         name,
         price,
+        mrp,
+        gstRate,
         description: String(row.description || "").trim(),
         category: String(row.category || "general").trim(),
         image: String(row.image || "").trim(),

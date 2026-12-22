@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
-    "test": "node --test test/authSecurity.test.js test/authController.test.js",
+    "test": "node --test test/authSecurity.test.js test/authController.test.js test/checkoutPricing.test.js test/razorpay.test.js",
     "migrate:passwords": "node scripts/migratePasswords.js",
     "provision:user": "node scripts/provisionPrivilegedUser.js"
   },

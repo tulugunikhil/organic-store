@@ -10,6 +10,8 @@ const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const productRoutes = require("./routes/productRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const userRoutes = require("./routes/userRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
 const { processWaitingOrders } = require("./controllers/orderController");
 const getJwtSecret = require("./config/jwtSecret");
 
@@ -43,7 +45,9 @@ app.get("/", (req, res) => {
       health: "/api/health",
       products: "/api/products",
       auth: "/api/auth",
-      orders: "/api/orders"
+      orders: "/api/orders",
+      users: "/api/users",
+      payment: "/api/payment"
     }
   });
 });
@@ -60,6 +64,8 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/payment", paymentRoutes);
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);

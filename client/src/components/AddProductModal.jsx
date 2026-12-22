@@ -17,6 +17,8 @@ export default function AddProductModal({ open, onClose, onSubmit }) {
       await onSubmit({
         name: formData.get("name"),
         price: Number(formData.get("price")),
+        mrp: formData.get("mrp") ? Number(formData.get("mrp")) : null,
+        gstRate: formData.get("gstRate") ? Number(formData.get("gstRate")) : null,
         description: formData.get("description"),
         category: formData.get("category"),
       });
@@ -37,6 +39,11 @@ export default function AddProductModal({ open, onClose, onSubmit }) {
         <form onSubmit={handleSubmit} className="space-y-3">
           <input name="name" placeholder="Product name" className="w-full border p-2" required />
           <input name="price" type="number" min="0.01" step="0.01" placeholder="Price" className="w-full border p-2" required />
+          <input name="mrp" type="number" min="0.01" step="0.01" placeholder="List price / MRP (optional)" className="w-full border p-2" />
+          <select name="gstRate" defaultValue="" className="w-full border p-2" aria-label="Product GST rate">
+            <option value="">Use checkout default GST</option>
+            {[0, 5, 12, 18, 28].map((rate) => <option value={rate} key={rate}>{rate}% GST</option>)}
+          </select>
           <input name="description" placeholder="Description" className="w-full border p-2" />
           <input name="category" placeholder="Category" className="w-full border p-2" />
           <div className="flex justify-end gap-2">

@@ -1,8 +1,11 @@
 import { useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
+import { openRazorpayCheckout } from "../utils/razorpayCheckout";
 
 const wishlist = ["Fresh Basil", "Honeycrisp Apples", "Wildflower Honey"];
+const demoPaymentsAvailable = import.meta.env.DEV
+  && import.meta.env.VITE_PAYMENT_DEMO_ENABLED !== "false";
 
 export default function UserPage() {
   const { user } = useContext(AuthContext);
@@ -49,19 +52,37 @@ export default function UserPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const handleConfirmPayment = async (orderId) => {
+  const handleConfirmPayment = async (order) => {
     if (!user?.token) return;
 
+    setPaymentError("");
+    setPayingOrderId(order.id);
+    if (!demoPaymentsAvailable) {
+      await openRazorpayCheckout({
+        orderId: order.id,
+        token: user.token,
+        prefill: {
+          name: order.delivery?.name || order.account?.name || user.name || "",
+          email: user.email || "",
+          contact: order.delivery?.phone || order.account?.phone || user.phone || "",
+        },
+        onVerified: (updatedOrder) => {
+          setOrders((current) => current.map((item) => item.id === order.id ? updatedOrder : item));
+        },
+        onError: setPaymentError,
+        onFinish: () => setPayingOrderId(""),
+      });
+      return;
+    }
+
     try {
-      setPaymentError("");
-      setPayingOrderId(orderId);
-      const response = await fetch(`/api/orders/${orderId}/pay`, {
+      const response = await fetch(`/api/orders/${order.id}/pay`, {
         method: "POST",
         headers: { Authorization: `Bearer ${user.token}` },
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Could not confirm payment.");
-      setOrders((current) => current.map((order) => order.id === orderId ? data : order));
+      setOrders((current) => current.map((item) => item.id === order.id ? data : item));
     } catch (error) {
       setPaymentError(error.message || "Could not confirm payment.");
     } finally {
@@ -134,15 +155,15 @@ export default function UserPage() {
                   <div className="cart-item-price">{order.items?.map((item) => `${item.name} x${item.quantity}`).join(", ")}</div>
                   <div className="cart-item-price">Status: {order.status} | Total: ₹{order.total}</div>
                   {order.status === "Queued" && (
-                    <div className="cart-item-price">Waiting for stock. Your 2-minute payment window starts when the reservation is ready.</div>
+                    <div className="cart-item-price">Waiting for stock. Your payment window starts when the reservation is ready.</div>
                   )}
                   {order.status === "Awaiting payment" && (
                     <div style={{ marginTop: "8px" }}>
                       <div className="cart-item-price">
                         Payment time remaining: {Math.floor(Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - now) / 1000)) / 60)}:{String(Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - now) / 1000)) % 60).padStart(2, "0")}
                       </div>
-                      <button className="primary-btn" type="button" onClick={() => handleConfirmPayment(order.id)} disabled={payingOrderId === order.id || new Date(order.paymentExpiresAt).getTime() <= now}>
-                        {payingOrderId === order.id ? "Confirming..." : "Complete demo payment"}
+                      <button className="primary-btn" type="button" onClick={() => handleConfirmPayment(order)} disabled={payingOrderId === order.id || new Date(order.paymentExpiresAt).getTime() <= now}>
+                        {payingOrderId === order.id ? "Opening secure checkout..." : demoPaymentsAvailable ? "Complete demo payment" : "Continue secure payment"}
                       </button>
                     </div>
                   )}

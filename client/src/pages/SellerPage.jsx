@@ -16,7 +16,7 @@ export default function SellerPage() {
   const [productsLoading, setProductsLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: "", category: "Rice", stock: "", price: "" });
+  const [form, setForm] = useState({ name: "", category: "Rice", stock: "", price: "", mrp: "", gstRate: "" });
   const [bulkRows, setBulkRows] = useState([
     { name: "", category: "Rice", stock: "", price: "", description: "" },
   ]);
@@ -71,13 +71,15 @@ export default function SellerPage() {
           category: form.category,
           stock: Number(form.stock),
           price: Number(form.price),
+          mrp: form.mrp ? Number(form.mrp) : null,
+          gstRate: form.gstRate === "" ? null : Number(form.gstRate),
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Could not add the product.");
 
       setProducts((previous) => [data, ...previous]);
-      setForm({ name: "", category: "Rice", stock: "", price: "" });
+      setForm({ name: "", category: "Rice", stock: "", price: "", mrp: "", gstRate: "" });
     } catch (submitError) {
       setError(submitError.message || "Could not add the product.");
     } finally {
@@ -290,6 +292,11 @@ export default function SellerPage() {
               </select>
               <input type="number" aria-label="Product quantity" min="0" step="1" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} placeholder="Quantity" required style={{ padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7" }} />
               <input type="number" aria-label="Product price" min="0.01" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="Price" required style={{ padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7" }} />
+              <input type="number" aria-label="Product list price" min="0.01" step="0.01" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} placeholder="List price / MRP (optional)" style={{ padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7" }} />
+              <select aria-label="Product GST rate" value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })} style={{ padding: "10px 12px", borderRadius: "12px", border: "1px solid #d7d7d7" }}>
+                <option value="">Use checkout default GST</option>
+                {[0, 5, 12, 18, 28].map((rate) => <option value={rate} key={rate}>{rate}% GST</option>)}
+              </select>
               <button type="submit" disabled={saving} className="primary-btn" style={{ width: "100%", marginTop: "4px" }}>{saving ? "Saving..." : "Save product"}</button>
             </form>
           </div>

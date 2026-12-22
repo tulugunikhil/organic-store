@@ -1,9 +1,11 @@
 import { useContext } from "react";
 import { Link } from "react-router-dom";
 import { CartContext } from "../context/CartContext";
+import { formatMoney, getCartCount, getCartItemId } from "../utils/checkout";
 
 export default function CartDrawer() {
-  const { cart, removeFromCart } = useContext(CartContext);
+  const { cart, removeFromCart, updateQuantity } = useContext(CartContext);
+  const cartCount = getCartCount(cart);
 
   return (
     <aside className="cart-card">
@@ -12,7 +14,7 @@ export default function CartDrawer() {
           <h2 className="cart-title">Your cart</h2>
           <p style={{ margin: "4px 0 0", color: "#5f6b61", fontSize: "0.92rem" }}>Fresh picks ready to checkout</p>
         </div>
-        <span className="badge-pill">{cart.length} item{cart.length === 1 ? "" : "s"}</span>
+        <span className="badge-pill">{cartCount} item{cartCount === 1 ? "" : "s"}</span>
       </div>
 
       {cart.length === 0 ? (
@@ -20,18 +22,19 @@ export default function CartDrawer() {
       ) : (
         <div>
           {cart.map((item) => (
-            <div key={item._id || item.name} className="cart-item">
+            <div key={getCartItemId(item)} className="cart-item">
               <div>
                 <span className="cart-item-name">{item.name}</span>
                 <span className="cart-item-price">
-                  {new Intl.NumberFormat("en-IN", {
-                    style: "currency",
-                    currency: "INR",
-                    maximumFractionDigits: 0,
-                  }).format(Number(item.price))}
+                  {formatMoney(Number(item.price) * (Number(item.quantity) || 1))}
                 </span>
+                <div className="checkout-quantity" aria-label={`Quantity for ${item.name}`}>
+                  <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => updateQuantity(getCartItemId(item), (Number(item.quantity) || 1) - 1)}>−</button>
+                  <span>{item.quantity || 1}</span>
+                  <button type="button" aria-label={`Increase ${item.name} quantity`} onClick={() => updateQuantity(getCartItemId(item), (Number(item.quantity) || 1) + 1)}>+</button>
+                </div>
               </div>
-              <button onClick={() => removeFromCart(item._id || item.name)} className="remove-btn">
+              <button onClick={() => removeFromCart(getCartItemId(item))} className="remove-btn">
                 Remove
               </button>
             </div>

@@ -3,8 +3,10 @@ const mongoose = require("mongoose");
 const Order = require("../models/Order");
 const Product = require("../models/Product");
 const OrderQueueLock = require("../models/OrderQueueLock");
+const { fallbackProducts } = require("./productController");
+const { calculateCheckoutQuote } = require("../services/checkoutPricing");
 
-const PAYMENT_WINDOW_MS = 2 * 60 * 1000;
+const PAYMENT_WINDOW_MS = Number(process.env.ORDER_PAYMENT_WINDOW_MINUTES || 10) * 60 * 1000;
 const QUEUE_LOCK_MS = 60 * 1000;
 let queueProcessing;
 
@@ -17,14 +19,29 @@ const sanitizeOrder = (order) => ({
     productId: item.productId,
     name: item.name,
     price: item.price,
+    mrp: item.mrp,
+    savings: item.savings || 0,
+    image: item.image || "",
     quantity: item.quantity,
   })),
   delivery: order.delivery,
+  shippingAddress: order.shippingAddress || order.delivery,
   payment: order.payment,
+  paymentMethod: order.paymentMethod || order.payment?.method,
+  paymentStatus: order.paymentStatus || order.payment?.status,
+  razorpayOrderId: order.razorpayOrderId || order.payment?.razorpayOrderId || "",
+  razorpayPaymentId: order.razorpayPaymentId || order.payment?.razorpayPaymentId || "",
   subtotal: order.subtotal,
   deliveryFee: order.deliveryFee,
+  itemSavings: order.itemSavings || 0,
+  couponCode: order.couponCode || "",
+  couponDiscount: order.couponDiscount || 0,
+  taxableSubtotal: order.taxableSubtotal || order.subtotal,
+  gstAmount: order.gstAmount || 0,
+  codFee: order.codFee || 0,
   total: order.total,
-  status: order.status,
+  status: order.status || order.orderStatus,
+  orderStatus: order.orderStatus || order.status,
   paymentExpiresAt: order.paymentExpiresAt || null,
   createdAt: order.createdAt || new Date().toISOString(),
 });
@@ -99,13 +116,16 @@ const expireOrders = async () => {
   const now = new Date();
   await Order.updateMany(
     { status: "Awaiting payment", paymentExpiresAt: { $lte: now } },
-    { $set: { status: "Expiring", "payment.status": "Expired" } }
+    { $set: { status: "Expiring", orderStatus: "Expiring", paymentStatus: "Expired", "payment.status": "Expired" } }
   );
 
   const expiringOrders = await Order.find({ status: "Expiring" });
   for (const order of expiringOrders) {
     await changeReservedStock(order, true);
-    await Order.updateOne({ _id: order._id, status: "Expiring" }, { $set: { status: "Expired" } });
+    await Order.updateOne(
+      { _id: order._id, status: "Expiring" },
+      { $set: { status: "Expired", orderStatus: "Expired" } }
+    );
   }
 };
 
@@ -174,6 +194,7 @@ const processQueueWithLock = async () => {
         {
           $set: {
             status: nextStatus,
+            orderStatus: nextStatus,
             paymentExpiresAt: requiresPayment ? new Date(Date.now() + PAYMENT_WINDOW_MS) : null,
           },
         },
@@ -207,68 +228,147 @@ const processWaitingOrders = async () => {
 };
 
 exports.processWaitingOrders = processWaitingOrders;
+exports.sanitizeOrder = sanitizeOrder;
+
+const loadCartProducts = async (items) => {
+  const ids = [...new Set(items.map((item) => String(item.productId || item._id || "")))];
+  const mongoIds = ids.filter(hasInventoryRecord);
+  const storedProducts = mongoIds.length ? await Product.find({ _id: { $in: mongoIds } }) : [];
+  const storedIds = new Set(storedProducts.map((product) => String(product._id)));
+  const fallbackIds = new Set(ids.filter((id) => !hasInventoryRecord(id)));
+  const sampleProducts = fallbackProducts.filter((product) => fallbackIds.has(product._id));
+  return [...storedProducts, ...sampleProducts].filter((product) => !hasInventoryRecord(String(product._id)) || storedIds.has(String(product._id)));
+};
+
+exports.quoteOrder = async (req, res) => {
+  try {
+    if (Order.db.readyState !== 1 || Product.db.readyState !== 1) {
+      return res.status(503).json({ message: "Checkout is unavailable until product and order storage are connected." });
+    }
+
+    const items = req.body.items;
+    const products = await loadCartProducts(items || []);
+    const quote = calculateCheckoutQuote({
+      products,
+      items,
+      pincode: req.body.pincode,
+      paymentMethod: req.body.paymentMethod || "Card",
+      couponCode: req.body.couponCode,
+    });
+    res.json(quote);
+  } catch (error) {
+    res.status(error.status || 500).json({ message: error.message || "Could not calculate checkout total." });
+  }
+};
 
 exports.createOrder = async (req, res) => {
   try {
-    if (Order.db.readyState !== 1) {
+    if (Order.db.readyState !== 1 || Product.db.readyState !== 1) {
       return res.status(503).json({ message: "Order storage is unavailable. Please try again later." });
     }
 
-    const { account, items, delivery, payment, subtotal, deliveryFee, total } = req.body;
-    if (!/^\d{6}$/.test(delivery?.pincode || "")) {
-      return res.status(400).json({ message: "A valid six-digit PIN code is required." });
+    const { items, delivery } = req.body;
+    const paymentMethod = String(req.body.paymentMethod || req.body.payment?.method || "Card");
+    const allowedPaymentMethods = ["UPI", "Card", "Net Banking", "Wallet", "Cash on Delivery"];
+    if (!allowedPaymentMethods.includes(paymentMethod)) {
+      return res.status(400).json({ message: "Select a supported payment method." });
     }
-    if (!account?.name || !account?.email || !Array.isArray(items) || items.length === 0 || !delivery?.name || !delivery?.address || !payment?.method) {
-      return res.status(400).json({ message: "Account, items, delivery, and payment details are required." });
+    if (!Array.isArray(items) || items.length === 0 || !delivery?.name) {
+      return res.status(400).json({ message: "Cart items and a delivery contact are required." });
     }
 
-    const normalizedItems = [];
-    for (const item of items) {
-      const productId = String(item.productId || item._id || "");
-      const quantity = Number(item.quantity || 1);
-      const price = Number(item.price);
-      if (!String(item.name || "").trim() || !Number.isInteger(quantity) || quantity < 1 || !Number.isFinite(price) || price < 0) {
-        return res.status(400).json({ message: "Each order item must have a name, valid price, and whole-number quantity." });
-      }
-      if (hasInventoryRecord(productId) && !(await Product.exists({ _id: productId }))) {
-        return res.status(400).json({ message: "A product in your cart is no longer available. Refresh the store and try again." });
-      }
-      normalizedItems.push({
-        productId,
-        name: String(item.name).trim(),
-        price,
-        quantity,
-      });
+    const products = await loadCartProducts(items);
+    const quote = calculateCheckoutQuote({
+      products,
+      items,
+      pincode: delivery.pincode,
+      paymentMethod,
+      couponCode: req.body.couponCode,
+    });
+    if (!quote.isServiceable) {
+      return res.status(400).json({ message: "Delivery is not available for this PIN code." });
     }
+    if (paymentMethod === "Cash on Delivery" && !quote.codEligible) {
+      return res.status(400).json({ message: "Cash on Delivery is not available for this PIN code or order total." });
+    }
+
+    const normalizedAddress = {
+      name: String(delivery.name).trim(),
+      phone: String(delivery.phone || req.body.account?.phone || "").replace(/\D/g, "").slice(-10),
+      pincode: String(delivery.pincode),
+      house: String(delivery.house || "").trim(),
+      street: String(delivery.street || "").trim(),
+      landmark: String(delivery.landmark || "").trim(),
+      city: String(delivery.city || "").trim(),
+      state: String(delivery.state || "").trim(),
+      type: ["Home", "Work", "Other"].includes(delivery.type) ? delivery.type : "Home",
+    };
+    const addressLine = String(delivery.address || [
+      normalizedAddress.house,
+      normalizedAddress.street,
+      normalizedAddress.landmark,
+      normalizedAddress.city,
+      normalizedAddress.state,
+      normalizedAddress.pincode,
+    ].filter(Boolean).join(", ")).trim();
+    if (!addressLine) return res.status(400).json({ message: "A delivery address is required." });
 
     const latitude = Number(delivery.location?.latitude);
     const longitude = Number(delivery.location?.longitude);
-    const location = Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : undefined;
+    const location = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+      && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+      ? { latitude, longitude }
+      : undefined;
+    const accountName = String(req.body.account?.name || req.user.name || delivery.name).trim();
+    const accountEmail = String(req.user.email || req.body.account?.email || "").trim().toLowerCase();
+    if (!accountName || !accountEmail) {
+      return res.status(400).json({ message: "A valid signed-in account is required to place this order." });
+    }
+
     const order = await Order.create({
       userId: String(req.user.id),
-      userEmail: req.user.email || account.email,
+      userEmail: accountEmail,
       account: {
-        name: account.name,
-        email: account.email,
-        phone: account.phone || "",
+        name: accountName,
+        email: accountEmail,
+        phone: normalizedAddress.phone,
       },
-      items: normalizedItems,
+      items: quote.items.map((item) => ({
+        productId: item.productId,
+        name: item.name,
+        price: item.price,
+        mrp: item.mrp,
+        savings: item.savings,
+        image: item.image,
+        quantity: item.quantity,
+      })),
       delivery: {
-        name: delivery.name,
-        address: delivery.address,
+        ...normalizedAddress,
+        address: addressLine,
         pincode: delivery.pincode,
         ...(location && { location }),
       },
+      shippingAddress: {
+        ...normalizedAddress,
+        ...(location && { location }),
+      },
       payment: {
-        method: payment.method,
-        cardLast4: payment.cardLast4 || "",
-        upiId: payment.upiId || "",
+        method: paymentMethod,
         status: "Pending",
       },
-      subtotal: Number(subtotal || 0),
-      deliveryFee: Number(deliveryFee || 0),
-      total: Number(total || 0),
+      paymentMethod,
+      paymentStatus: "Pending",
+      subtotal: quote.subtotal,
+      itemSavings: quote.itemSavings,
+      couponCode: quote.couponCode,
+      couponDiscount: quote.couponDiscount,
+      taxableSubtotal: quote.taxableSubtotal,
+      gstAmount: quote.gstAmount,
+      deliveryFee: quote.deliveryFee,
+      codFee: quote.codFee,
+      total: quote.total,
       status: "Queued",
+      orderStatus: "Queued",
     });
     order.items.forEach((item) => {
       item.reservationId = `${order._id}:${item._id}`;
@@ -279,8 +379,49 @@ exports.createOrder = async (req, res) => {
     const updatedOrder = await Order.findById(order._id);
     res.status(201).json(sanitizeOrder(updatedOrder));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.status || 500).json({ message: error.message || "Could not create the order." });
   }
+};
+
+exports.completePrepaidOrder = async ({ orderId, userId, paymentUpdate = {} }) => {
+  await processWaitingOrders();
+  const now = new Date();
+  const order = await Order.findOneAndUpdate(
+    {
+      _id: orderId,
+      userId: String(userId),
+      status: "Awaiting payment",
+      paymentExpiresAt: { $gt: now },
+    },
+    {
+      $set: {
+        status: "Placed",
+        orderStatus: "Placed",
+        paymentStatus: "Paid",
+        "payment.status": "Paid",
+        ...paymentUpdate,
+      },
+    },
+    { returnDocument: "after" }
+  );
+  if (!order) {
+    const alreadyPaid = await Order.findOne({
+      _id: orderId,
+      userId: String(userId),
+      status: "Placed",
+      paymentStatus: "Paid",
+    });
+    if (alreadyPaid) return sanitizeOrder(alreadyPaid);
+    throw Object.assign(new Error("This reservation is no longer available for payment."), { status: 409 });
+  }
+
+  await changeReservedStock(order, false);
+  await Order.updateOne(
+    { _id: order._id, status: "Placed", reservationsClearedAt: null },
+    { $set: { reservationsClearedAt: new Date() } }
+  );
+  await processWaitingOrders();
+  return sanitizeOrder(await Order.findById(order._id));
 };
 
 exports.getMyOrders = async (req, res) => {
@@ -316,39 +457,24 @@ exports.getOrder = async (req, res) => {
 };
 
 exports.confirmPayment = async (req, res) => {
+  if (process.env.NODE_ENV === "production" || process.env.PAYMENT_DEMO_ENABLED === "false") {
+    return res.status(403).json({ message: "The payment simulator is disabled outside non-production environments." });
+  }
+  if (Order.db.readyState !== 1) {
+    return res.status(503).json({ message: "Order storage is unavailable. Please try again later." });
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ message: "Order not found." });
+  }
+
   try {
-    if (Order.db.readyState !== 1) {
-      return res.status(503).json({ message: "Order storage is unavailable. Please try again later." });
-    }
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(404).json({ message: "Order not found." });
-    }
-
-    await processWaitingOrders();
-    const now = new Date();
-    const order = await Order.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        userId: String(req.user.id),
-        status: "Awaiting payment",
-        paymentExpiresAt: { $gt: now },
-      },
-      { $set: { status: "Placed", "payment.status": "Paid" } },
-      { returnDocument: "after" }
-    );
-    if (!order) {
-      return res.status(409).json({ message: "This reservation is no longer available for payment." });
-    }
-
-    await changeReservedStock(order, false);
-    await Order.updateOne(
-      { _id: order._id, status: "Placed", reservationsClearedAt: null },
-      { $set: { reservationsClearedAt: new Date() } }
-    );
-    await processWaitingOrders();
-    res.json(sanitizeOrder(order));
+    const updated = await exports.completePrepaidOrder({
+      orderId: req.params.id,
+      userId: req.user.id,
+    });
+    res.json(updated);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.status || 500).json({ message: error.message || "Could not confirm demo payment." });
   }
 };
 
